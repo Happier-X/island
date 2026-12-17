@@ -28,7 +28,7 @@ func TestSelectionToolbarAndShortcuts(t *testing.T) {
 	var action captureAction
 	done := 0
 	tester := ui.NewTester(func() {
-		picker.selectionView(image.NewRGBA(pixels), nil, image.Point{}, func(r image.Rectangle, _ image.Image, a captureAction) {
+		picker.selectionView(image.NewRGBA(pixels), captureTargets{}, image.Point{}, func(r image.Rectangle, _ image.Image, a captureAction) {
 			crop, action = r, a
 			done++
 		})
@@ -59,7 +59,7 @@ func TestWindowSnapClickCopiesExactPixels(t *testing.T) {
 	var crop image.Rectangle
 	calls := 0
 	tester := ui.NewTester(func() {
-		picker.selectionView(image.NewRGBA(pixels), []image.Rectangle{front, back},
+		picker.selectionView(image.NewRGBA(pixels), captureTargets{windows: []windowTarget{{rect: front}, {rect: back}}},
 			image.Pt(300, 200), func(r image.Rectangle, _ image.Image, action captureAction) {
 				if action != copyCapture {
 					t.Fatalf("expected copy action, got %v", action)
@@ -85,7 +85,7 @@ func TestInlineMarkupCopiesEditedSelection(t *testing.T) {
 	const selectedColor = 0
 	var copied image.Image
 	tester := ui.NewTester(func() {
-		picker.selectionView(snapshot, nil, image.Point{}, func(_ image.Rectangle, img image.Image, action captureAction) {
+		picker.selectionView(snapshot, captureTargets{}, image.Point{}, func(_ image.Rectangle, img image.Image, action captureAction) {
 			if action != copyCapture {
 				t.Fatalf("expected copy, got %v", action)
 			}
@@ -109,5 +109,28 @@ func TestInlineMarkupCopiesEditedSelection(t *testing.T) {
 	}
 	if got := color.RGBAModel.Convert(copied.At(60, 60)); got != markupColors[selectedColor].ink {
 		t.Fatalf("expected the stroke at its scaled origin, got %v", got)
+	}
+}
+
+func TestMagnifierTracksPhysicalPixels(t *testing.T) {
+	picker := &screenshotPicker{}
+	snapshot := image.NewRGBA(image.Rect(0, 0, 1200, 900))
+	snapshot.SetRGBA(300, 150, color.RGBA{R: 17, G: 34, B: 51, A: 255})
+	tester := ui.NewTester(func() {
+		picker.selectionView(snapshot, captureTargets{}, image.Point{}, func(image.Rectangle, image.Image, captureAction) {})
+	}, 800, 600)
+	tester.MoveTo(ui.Point{X: 200, Y: 100})
+	found := false
+	for _, text := range tester.Texts() {
+		found = found || text == "300, 150  #112233"
+	}
+	if !found {
+		t.Fatalf("expected pixel and color at 150%% scale, got %v", tester.Texts())
+	}
+	tester.Key(0, ui.KeyM)
+	for _, text := range tester.Texts() {
+		if text == "300, 150  #112233" {
+			t.Fatal("M should hide the magnifier")
+		}
 	}
 }
