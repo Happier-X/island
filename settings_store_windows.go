@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -20,6 +21,9 @@ type appSettings struct {
 	Magnifier  bool                  `json:"magnifier"`
 	AutoStitch bool                  `json:"autoStitch"`
 	PinOpacity float64               `json:"pinOpacity"`
+	AutoSave   bool                  `json:"autoSave"`
+	SaveFolder string                `json:"saveFolder"`
+	SaveFormat string                `json:"saveFormat"`
 }
 
 var localSettings = defaultSettings()
@@ -31,7 +35,7 @@ func defaultSettings() appSettings {
 	}
 	return appSettings{
 		Shortcuts:  [shortcutCount]string{prefix + "I", prefix + "S", prefix + "T", prefix + "H", prefix + "R"},
-		WindowSnap: true, Magnifier: true, AutoStitch: true, PinOpacity: 1,
+		WindowSnap: true, Magnifier: true, AutoStitch: true, PinOpacity: 1, SaveFormat: "png",
 	}
 }
 
@@ -84,6 +88,13 @@ func (settings *appSettings) validate() error {
 	}
 	if settings.PinOpacity < 0.3 || settings.PinOpacity > 1 {
 		return errors.New("贴图透明度必须介于 30% 和 100% 之间")
+	}
+	settings.SaveFolder = strings.TrimSpace(settings.SaveFolder)
+	if settings.SaveFolder != "" && !filepath.IsAbs(settings.SaveFolder) {
+		return errors.New("截图保存目录必须是绝对路径")
+	}
+	if settings.SaveFormat != "png" && settings.SaveFormat != "jpeg" {
+		return errors.New("截图保存格式必须是 PNG 或 JPEG")
 	}
 	return nil
 }

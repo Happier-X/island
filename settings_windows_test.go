@@ -12,6 +12,9 @@ func TestSettingsPersistAndReplace(t *testing.T) {
 	value.Shortcuts[1] = ""
 	value.Magnifier = false
 	value.PinOpacity = 0.75
+	value.AutoSave = true
+	value.SaveFolder = t.TempDir()
+	value.SaveFormat = "jpeg"
 	if err := value.validate(); err != nil {
 		t.Fatal(err)
 	}

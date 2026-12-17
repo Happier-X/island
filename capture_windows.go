@@ -111,7 +111,10 @@ func showCapture(data []byte, content string, pinned, trackHistory bool) error {
 						return
 					}
 					if trackHistory {
-						recordScreenshot(edited)
+						if err := rememberScreenshotOutput(document.pixels, edited); err != nil {
+							status.Set(err.Error())
+							return
+						}
 					}
 				} else {
 					mygo.Clipboard.WriteText(content)
@@ -158,7 +161,9 @@ func showCapture(data []byte, content string, pinned, trackHistory bool) error {
 							return
 						}
 						if trackHistory && len(edited) > 0 {
-							recordScreenshot(edited)
+							if err := rememberScreenshotOutput(document.pixels, edited); err != nil {
+								_, _ = mygo.Dialog.Message(mygo.MessageOptions{Parent: pin, Title: "浮岛截图", Message: err.Error()})
+							}
 						}
 						pin.Close()
 					})

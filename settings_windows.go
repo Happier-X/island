@@ -77,6 +77,9 @@ func settingsOpener(bindings *shortcutBindings) func() error {
 				windowSnap := ui.NewSignal(localSettings.WindowSnap)
 				autoStitch := ui.NewSignal(localSettings.AutoStitch)
 				pinOpacity := ui.NewSignal(localSettings.PinOpacity)
+				autoSave := ui.NewSignal(localSettings.AutoSave)
+				saveFolder := ui.NewSignal(localSettings.SaveFolder)
+				saveFormat := ui.NewSignal(localSettings.SaveFormat)
 				recordHistory := ui.NewSignal(recording)
 				status := ui.NewSignal("")
 				suspend := func(on bool) {
@@ -97,6 +100,7 @@ func settingsOpener(bindings *shortcutBindings) func() error {
 					next := appSettings{
 						Magnifier: magnifier.Peek(), WindowSnap: windowSnap.Peek(), AutoStitch: autoStitch.Peek(),
 						PinOpacity: pinOpacity.Peek(),
+						AutoSave:   autoSave.Peek(), SaveFolder: saveFolder.Peek(), SaveFormat: saveFormat.Peek(),
 					}
 					for i, key := range shortcuts {
 						next.Shortcuts[i] = key.Peek().Accelerator()
@@ -117,6 +121,9 @@ func settingsOpener(bindings *shortcutBindings) func() error {
 					windowSnap.Set(value.WindowSnap)
 					autoStitch.Set(value.AutoStitch)
 					pinOpacity.Set(value.PinOpacity)
+					autoSave.Set(value.AutoSave)
+					saveFolder.Set(value.SaveFolder)
+					saveFormat.Set(value.SaveFormat)
 					recordHistory.Set(true)
 					status.Set("已填入默认值，点击保存后应用")
 				}
@@ -139,6 +146,35 @@ func settingsOpener(bindings *shortcutBindings) func() error {
 								ui.Text(func() string { return fmt.Sprintf("新贴图透明度 %.0f%%", pinOpacity.Get()*100) }).
 									Style(s.TextColor(textColor))
 								ui.Slider(pinOpacity, 0.3, 1).Label("新贴图透明度").Style(s.Width(170))
+							})
+							settingsHeading("截图保存")
+							ui.Switch(autoSave, "截图复制或贴图后自动保存副本").Style(s.TextColor(textColor))
+							defaultFolder, _ := screenshotFolder("")
+							ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+								ui.TextInput(saveFolder).Placeholder(defaultFolder).Label("截图保存目录").
+									Style(s.Grow(1))
+								ui.Button("选择目录").Style(buttonBase).OnClick(func() {
+									chosen, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+										Parent: window, Title: "选择截图保存目录", Directory: true,
+										DefaultPath: saveFolder.Peek(),
+									})
+									if err != nil {
+										status.Set("无法打开目录选择器")
+									} else if len(chosen) > 0 {
+										saveFolder.Set(chosen[0])
+									}
+								})
+							})
+							ui.Row().Style(s.Gap(6)).Children(func() {
+								for _, option := range []struct{ label, value string }{{"PNG", "png"}, {"JPEG", "jpeg"}} {
+									ui.Button(option.label).Style(buttonBase, s.BorderWidth(1), s.BorderColor(func() s.Color {
+										if saveFormat.Get() == option.value {
+											return accent
+										}
+										return buttonFill
+									})).OnClick(func() { saveFormat.Set(option.value) })
+								}
+								ui.Text("Ctrl+Shift+S 快速保存").Style(s.TextColor(mutedColor), s.FontSize(12))
 							})
 							settingsHeading("通用")
 							ui.Switch(recordHistory, "在本机保存截图历史").Style(s.TextColor(textColor))

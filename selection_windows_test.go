@@ -49,6 +49,10 @@ func TestSelectionToolbarAndShortcuts(t *testing.T) {
 	if done != 2 || action != copyCapture {
 		t.Fatalf("Ctrl+C action=%v, calls=%d", action, done)
 	}
+	tester.Key(ui.Ctrl|ui.Shift, ui.KeyS)
+	if done != 3 || action != quickSaveCapture {
+		t.Fatalf("Ctrl+Shift+S action=%v, calls=%d", action, done)
+	}
 }
 
 func TestWindowSnapClickCopiesExactPixels(t *testing.T) {

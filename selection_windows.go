@@ -30,6 +30,7 @@ const (
 	longCapture
 	gifCapture
 	ocrCapture
+	quickSaveCapture
 )
 
 func (picker *screenshotPicker) open(island *mygo.Window) error {
@@ -127,12 +128,12 @@ func deliverScreenshot(parent *mygo.Window, img image.Image, action captureActio
 		case copyCapture:
 			err = mygo.Clipboard.WriteImage(data.Bytes())
 			if err == nil {
-				recordScreenshot(data.Bytes())
+				err = rememberScreenshotOutput(img, data.Bytes())
 			}
 		case pinCapture:
 			err = showCapture(data.Bytes(), "", true, true)
 			if err == nil {
-				recordScreenshot(data.Bytes())
+				err = rememberScreenshotOutput(img, data.Bytes())
 			}
 		case saveCapture:
 			saveClipboardPNG(parent, data.Bytes(), func(message string) {
@@ -144,6 +145,10 @@ func deliverScreenshot(parent *mygo.Window, img image.Image, action captureActio
 			})
 		case ocrCapture:
 			showOCR(data.Bytes())
+		case quickSaveCapture:
+			if err = quickSaveScreenshot(img, data.Bytes()); err == nil {
+				recordScreenshot(data.Bytes())
+			}
 		}
 	}
 	if err != nil {
@@ -247,6 +252,7 @@ func (picker *screenshotPicker) selectionView(snapshot *image.RGBA, targets capt
 	ui.Shortcut(ui.Ctrl, ui.KeyC, copySelection)
 	ui.Shortcut(ui.Ctrl, ui.KeyT, func() { perform(pinCapture) })
 	ui.Shortcut(ui.Ctrl, ui.KeyS, func() { perform(saveCapture) })
+	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyS, func() { perform(quickSaveCapture) })
 	ui.Shortcut(ui.Shift, ui.KeyC, func() { perform(ocrCapture) })
 	ui.Shortcut(0, ui.KeyE, startMarkup)
 	ui.Shortcut(ui.Ctrl, ui.KeyZ, stepMarkup(-1))
@@ -384,7 +390,7 @@ func (picker *screenshotPicker) selectionView(snapshot *image.RGBA, targets capt
 				Style(s.Padding(8, 14), s.Radius(12), s.Background(shellColor), s.TextColor(textColor))
 		})
 		ui.Show(toolbar.Get, func() {
-			const width = 490
+			const width = 544
 			panelHeight := func() int {
 				if editing.Get() {
 					return 98
@@ -416,7 +422,7 @@ func (picker *screenshotPicker) selectionView(snapshot *image.RGBA, targets capt
 					for _, button := range []struct {
 						label  string
 						action captureAction
-					}{{"复制", copyCapture}, {"贴图", pinCapture}, {"保存", saveCapture}, {"文字识别", ocrCapture}} {
+					}{{"复制", copyCapture}, {"贴图", pinCapture}, {"保存", saveCapture}, {"快存", quickSaveCapture}, {"文字识别", ocrCapture}} {
 						ui.Button(button.label).Style(buttonBase).OnClick(func() { perform(button.action) })
 					}
 					ui.Show(editing.Get, func() {
