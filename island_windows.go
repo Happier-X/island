@@ -57,6 +57,7 @@ func countdown(remaining time.Duration) string {
 }
 
 func islandView(window func() *mygo.Window, screenshot func() error, settings func(), resize func(bool)) {
+	ui.Current().Root().Style(s.Background(s.Transparent))
 	expanded := ui.NewSignal(false)
 	captureStatus := ui.NewSignal("")
 	now := ui.NewSignal(time.Now())
