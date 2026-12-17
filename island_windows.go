@@ -58,7 +58,7 @@ func countdown(remaining time.Duration) string {
 	return fmt.Sprintf("%02d:%02d", seconds/60, seconds%60)
 }
 
-func islandView(window func() *mygo.Window, screenshot func() error, settings func(), resize func(bool)) func() {
+func islandView(window func() *mygo.Window, screenshot func() error, settings, launcher func(), resize func(bool)) func() {
 	ui.Current().Root().Style(s.Background(s.Transparent))
 	expanded := ui.NewSignal(false)
 	captureStatus := ui.NewSignal("")
@@ -142,6 +142,7 @@ func islandView(window func() *mygo.Window, screenshot func() error, settings fu
 				ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 					ui.Text(func() string { return timer.Get().label() }).
 						Style(s.Grow(1), s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(accent))
+					ui.Button("启动应用").Style(buttonBase).OnClick(launcher)
 					ui.Button("收起").Style(buttonBase).OnClick(collapse)
 				})
 				ui.Text(func() string { return countdown(left.Get()) }).

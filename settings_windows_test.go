@@ -2,9 +2,21 @@ package main
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 )
+
+func TestExistingSettingsGetLauncherShortcut(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(path, []byte(`{"shortcuts":["Ctrl+Alt+I","Ctrl+Alt+S","","Ctrl+Alt+H","Ctrl+Alt+R"],"magnifier":false}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := readSettings(path)
+	if err != nil || settings.Shortcuts[5] == "" || settings.Shortcuts[2] != "" || settings.Magnifier {
+		t.Fatalf("unexpected migrated settings: %+v, %v", settings, err)
+	}
+}
 
 func TestSettingsPersistAndReplace(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "profile", "settings.json")

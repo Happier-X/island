@@ -10,7 +10,7 @@ import (
 
 func TestIslandLeavesWindowCornersTransparent(t *testing.T) {
 	tester := ui.NewTester(func() {
-		islandView(nil, nil, nil, func(bool) {})
+		islandView(nil, nil, nil, nil, func(bool) {})
 	}, 224, 38)
 	tester.Advance(200 * time.Millisecond)
 	rendered := tester.Image()
@@ -28,7 +28,7 @@ func TestIslandAutoCollapseCancelsWhenPointerReturns(t *testing.T) {
 	expanded := false
 	var collapse func()
 	tester := ui.NewTester(func() {
-		collapse = islandView(nil, nil, nil, func(open bool) { expanded = open })
+		collapse = islandView(nil, nil, nil, nil, func(open bool) { expanded = open })
 	}, 374, 328)
 	if err := tester.Click("展开浮岛"); err != nil {
 		t.Fatal(err)

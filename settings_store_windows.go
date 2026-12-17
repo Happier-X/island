@@ -11,9 +11,9 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-const shortcutCount = 5
+const shortcutCount = 6
 
-var shortcutLabels = [shortcutCount]string{"显示浮岛", "开始截图", "贴剪贴板", "截图历史", "恢复贴图"}
+var shortcutLabels = [shortcutCount]string{"显示浮岛", "开始截图", "贴剪贴板", "截图历史", "恢复贴图", "应用启动器"}
 
 type appSettings struct {
 	Shortcuts  [shortcutCount]string `json:"shortcuts"`
@@ -34,7 +34,7 @@ func defaultSettings() appSettings {
 		prefix += "Shift+"
 	}
 	return appSettings{
-		Shortcuts:  [shortcutCount]string{prefix + "I", prefix + "S", prefix + "T", prefix + "H", prefix + "R"},
+		Shortcuts:  [shortcutCount]string{prefix + "I", prefix + "S", prefix + "T", prefix + "H", prefix + "R", prefix + "Space"},
 		WindowSnap: true, Magnifier: true, AutoStitch: true, PinOpacity: 1, SaveFormat: "png",
 	}
 }
@@ -61,9 +61,14 @@ func readSettings(path string) (appSettings, error) {
 		return defaults, err
 	}
 	settings := defaults
-	if err := json.Unmarshal(data, &settings); err != nil {
+	fields := struct {
+		*appSettings
+		Shortcuts []string `json:"shortcuts"`
+	}{appSettings: &settings}
+	if err := json.Unmarshal(data, &fields); err != nil {
 		return defaults, err
 	}
+	copy(settings.Shortcuts[:], fields.Shortcuts)
 	if err := settings.validate(); err != nil {
 		return defaults, err
 	}

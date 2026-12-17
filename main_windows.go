@@ -68,11 +68,12 @@ func main() {
 				})
 			}
 		}
+		openLauncher := launcherOpener()
 		bindings := &shortcutBindings{
 			register: mygo.GlobalShortcut.Register, unregister: mygo.GlobalShortcut.Unregister,
 			actions: [shortcutCount]func(){
 				show, func() { runTool(screenshot) }, func() { runTool(pinClipboard) },
-				func() { runTool(openScreenshotHistory) }, func() { runTool(reopenLastPin) },
+				func() { runTool(openScreenshotHistory) }, func() { runTool(reopenLastPin) }, openLauncher,
 			},
 		}
 		openSettings := settingsOpener(bindings)
@@ -83,7 +84,7 @@ func main() {
 			Frameless: true, Transparent: true, AlwaysOnTop: true, SkipTaskbar: true,
 			DisableResize: true, DisableShadow: true,
 			Content: ui.View(func() {
-				collapse = islandView(func() *mygo.Window { return window }, screenshot, func() { runTool(openSettings) }, func(open bool) {
+				collapse = islandView(func() *mygo.Window { return window }, screenshot, func() { runTool(openSettings) }, openLauncher, func(open bool) {
 					expanded = open
 					window.SetBounds(islandBounds(expanded))
 				})
@@ -103,6 +104,7 @@ func main() {
 				{Label: "恢复上次关闭的贴图", Click: func(*mygo.MenuItem, *mygo.Window) { runTool(reopenLastPin) }},
 				{Label: "解除贴图鼠标穿透", Click: func(*mygo.MenuItem, *mygo.Window) { unlockPins() }},
 				{Label: "截图历史", Click: func(*mygo.MenuItem, *mygo.Window) { runTool(openScreenshotHistory) }},
+				{Label: "应用启动器", Click: func(*mygo.MenuItem, *mygo.Window) { openLauncher() }},
 				{Label: "设置", Click: func(*mygo.MenuItem, *mygo.Window) { runTool(openSettings) }},
 				{Label: "退出", Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
 			}),
