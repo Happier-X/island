@@ -2,6 +2,7 @@ package main
 
 import (
 	"image"
+	"image/color"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -27,7 +28,7 @@ func TestSelectionToolbarAndShortcuts(t *testing.T) {
 	var action captureAction
 	done := 0
 	tester := ui.NewTester(func() {
-		picker.selectionView(pixels, ui.NewBitmap(image.NewRGBA(pixels)), nil, image.Point{}, func(r image.Rectangle, a captureAction) {
+		picker.selectionView(image.NewRGBA(pixels), nil, image.Point{}, func(r image.Rectangle, _ image.Image, a captureAction) {
 			crop, action = r, a
 			done++
 		})
@@ -58,8 +59,8 @@ func TestWindowSnapClickCopiesExactPixels(t *testing.T) {
 	var crop image.Rectangle
 	calls := 0
 	tester := ui.NewTester(func() {
-		picker.selectionView(pixels, ui.NewBitmap(image.NewRGBA(pixels)), []image.Rectangle{front, back},
-			image.Pt(300, 200), func(r image.Rectangle, action captureAction) {
+		picker.selectionView(image.NewRGBA(pixels), []image.Rectangle{front, back},
+			image.Pt(300, 200), func(r image.Rectangle, _ image.Image, action captureAction) {
 				if action != copyCapture {
 					t.Fatalf("expected copy action, got %v", action)
 				}
@@ -75,5 +76,38 @@ func TestWindowSnapClickCopiesExactPixels(t *testing.T) {
 	tester.ClickCount(at, 2)
 	if calls != 1 || crop != front {
 		t.Fatalf("double-click captured %v, calls=%d; want front window %v", crop, calls, front)
+	}
+}
+
+func TestInlineMarkupCopiesEditedSelection(t *testing.T) {
+	picker := &screenshotPicker{}
+	snapshot := image.NewRGBA(image.Rect(0, 0, 1200, 900))
+	const selectedColor = 0
+	var copied image.Image
+	tester := ui.NewTester(func() {
+		picker.selectionView(snapshot, nil, image.Point{}, func(_ image.Rectangle, img image.Image, action captureAction) {
+			if action != copyCapture {
+				t.Fatalf("expected copy, got %v", action)
+			}
+			copied = img
+		})
+	}, 800, 600)
+	tester.Drag(ui.Point{X: 100, Y: 100}, ui.Point{X: 420, Y: 280})
+	if err := tester.Click("标注"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Drag(ui.Point{X: 140, Y: 140}, ui.Point{X: 190, Y: 155})
+	tester.Key(ui.Ctrl, ui.KeyZ)
+	tester.Key(ui.Ctrl, ui.KeyC)
+	if copied != nil {
+		t.Fatal("undo should export the original selection")
+	}
+	tester.Key(ui.Ctrl, ui.KeyY)
+	tester.Key(ui.Ctrl, ui.KeyC)
+	if copied == nil || copied.Bounds().Size() != image.Pt(480, 270) {
+		t.Fatalf("expected edited original-resolution selection, got %v", copied)
+	}
+	if got := color.RGBAModel.Convert(copied.At(60, 60)); got != markupColors[selectedColor].ink {
+		t.Fatalf("expected the stroke at its scaled origin, got %v", got)
 	}
 }

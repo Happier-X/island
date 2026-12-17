@@ -67,9 +67,12 @@ func (picker *screenshotPicker) open(island *mygo.Window) error {
 	}
 	cursor := mygo.Screen.CursorScreenPoint()
 	initial := image.Pt(cursor.X-bounds.X, cursor.Y-bounds.Y)
-	bitmap := ui.NewBitmap(snapshot)
 	action := copyCapture
-	finish := func(crop image.Rectangle, selected captureAction) {
+	finish := func(crop image.Rectangle, edited image.Image, selected captureAction) {
+		img := snapshot.SubImage(crop)
+		if edited != nil {
+			img = edited
+		}
 		action = selected
 		picker.window.Close()
 		switch action {
@@ -78,9 +81,9 @@ func (picker *screenshotPicker) open(island *mygo.Window) error {
 		case gifCapture:
 			picker.recordGIF(island, display, crop, restore)
 		case editCapture:
-			showScreenshot(snapshot.SubImage(crop))
+			showScreenshot(img)
 		default:
-			deliverScreenshot(island, snapshot.SubImage(crop), action)
+			deliverScreenshot(island, img, action)
 		}
 	}
 	picker.window = mygo.NewWindow(mygo.WindowOptions{
@@ -88,7 +91,7 @@ func (picker *screenshotPicker) open(island *mygo.Window) error {
 		Width: bounds.Width, Height: bounds.Height, Frameless: true, AlwaysOnTop: true,
 		SkipTaskbar: true, DisableResize: true, DisableShadow: true,
 		Content: ui.View(func() {
-			picker.selectionView(snapshot.Bounds(), bitmap, targets, initial, finish)
+			picker.selectionView(snapshot, targets, initial, finish)
 		}),
 	})
 	picker.window.OnClosed(func() {
@@ -134,7 +137,8 @@ func deliverScreenshot(parent *mygo.Window, img image.Image, action captureActio
 	}
 }
 
-func (picker *screenshotPicker) selectionView(pixels image.Rectangle, bitmap *ui.Bitmap, targets []image.Rectangle, initial image.Point, finish func(image.Rectangle, captureAction)) {
+func (picker *screenshotPicker) selectionView(snapshot *image.RGBA, targets []image.Rectangle, initial image.Point, finish func(image.Rectangle, image.Image, captureAction)) {
+	pixels, bitmap := snapshot.Bounds(), ui.NewBitmap(snapshot)
 	selection := ui.NewSignal(image.Rectangle{})
 	toolbar := ui.NewSignal(false)
 	status := ui.NewSignal("")
@@ -143,6 +147,10 @@ func (picker *screenshotPicker) selectionView(pixels image.Rectangle, bitmap *ui
 	var canvas ui.Element
 	cursor := initial
 	autoWindow := ui.NewSignal(true)
+	editing := ui.NewSignal(false)
+	tool := ui.NewSignal(penTool)
+	ink := ui.NewSignal(0)
+	var annotations *inlineMarkup
 	var snappedPixels, snappedSelection image.Rectangle
 	targetAt := func(point image.Point, area ui.Rect) image.Rectangle {
 		if !autoWindow.Peek() || area.W <= 0 || area.H <= 0 {
@@ -162,14 +170,40 @@ func (picker *screenshotPicker) selectionView(pixels image.Rectangle, bitmap *ui
 	}
 	perform := func(action captureAction) {
 		crop := selectedPixels()
-		if crop.Empty() || active {
+		if crop.Empty() || active || annotations != nil && len(annotations.active.points) > 0 {
 			return
 		}
 		if action == longCapture && (crop.Dx() < 16 || crop.Dy() < 48) {
 			status.Set("请扩大选区后再开始长截图")
 			return
 		}
-		finish(crop, action)
+		var edited image.Image
+		if annotations != nil && annotations.doc.applied > 0 {
+			if action == longCapture || action == gifCapture {
+				status.Set("长截图与录制需要重新框选")
+				return
+			}
+			edited = annotations.doc.pixels
+		}
+		finish(crop, edited, action)
+	}
+	startMarkup := func() {
+		crop := selectedPixels()
+		if crop.Empty() || active || editing.Peek() {
+			return
+		}
+		annotations = newInlineMarkup(snapshot, crop)
+		editing.Set(true)
+		status.Set("")
+		canvas.Repaint()
+	}
+	stepMarkup := func(delta int) func() {
+		return func() {
+			if annotations != nil {
+				annotations.step(delta)
+				canvas.Repaint()
+			}
+		}
 	}
 	copySelection := func() { perform(copyCapture) }
 	ui.Shortcut(0, ui.KeyEscape, func() { picker.window.Close() })
@@ -179,12 +213,12 @@ func (picker *screenshotPicker) selectionView(pixels image.Rectangle, bitmap *ui
 			if target.Empty() {
 				target = pixels
 			}
-			finish(target, copyCapture)
+			finish(target, nil, copyCapture)
 			return
 		}
 		copySelection()
 	})
-	ui.Shortcut(ui.Shift, ui.KeyEnter, func() { finish(pixels, copyCapture) })
+	ui.Shortcut(ui.Shift, ui.KeyEnter, func() { finish(pixels, nil, copyCapture) })
 	ui.Shortcut(0, ui.KeyTab, func() {
 		autoWindow.Set(!autoWindow.Peek())
 		canvas.Repaint()
@@ -192,6 +226,10 @@ func (picker *screenshotPicker) selectionView(pixels image.Rectangle, bitmap *ui
 	ui.Shortcut(ui.Ctrl, ui.KeyC, copySelection)
 	ui.Shortcut(ui.Ctrl, ui.KeyT, func() { perform(pinCapture) })
 	ui.Shortcut(ui.Ctrl, ui.KeyS, func() { perform(saveCapture) })
+	ui.Shortcut(0, ui.KeyE, startMarkup)
+	ui.Shortcut(ui.Ctrl, ui.KeyZ, stepMarkup(-1))
+	ui.Shortcut(ui.Ctrl, ui.KeyY, stepMarkup(1))
+	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyZ, stepMarkup(1))
 	ui.Shortcut(0, ui.KeyL, func() { perform(longCapture) })
 	ui.Shortcut(0, ui.KeyR, func() { perform(gifCapture) })
 	canvas = ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center),
@@ -208,16 +246,20 @@ func (picker *screenshotPicker) selectionView(pixels image.Rectangle, bitmap *ui
 				return
 			}
 		}
-		selected := ui.Rect{X: area.X + float32(r.Min.X), Y: area.Y + float32(r.Min.Y), W: float32(r.Dx()), H: float32(r.Dy())}
+		selected := selectionViewport(r, area)
 		if selected.W < 1 || selected.H < 1 {
 			return
 		}
-		p.Clip(selected, 0, func() { p.Image(bitmap, area, ui.FillBox) })
+		if annotations != nil {
+			annotations.draw(p, selected)
+		} else {
+			p.Clip(selected, 0, func() { p.Image(bitmap, area, ui.FillBox) })
+		}
 		p.Fill(ui.Rect{X: selected.X, Y: selected.Y, W: selected.W, H: 1}, accent, 0)
 		p.Fill(ui.Rect{X: selected.X, Y: selected.Y + selected.H - 1, W: selected.W, H: 1}, accent, 0)
 		p.Fill(ui.Rect{X: selected.X, Y: selected.Y, W: 1, H: selected.H}, accent, 0)
 		p.Fill(ui.Rect{X: selected.X + selected.W - 1, Y: selected.Y, W: 1, H: selected.H}, accent, 0)
-		if toolbar.Peek() {
+		if toolbar.Peek() && !editing.Peek() {
 			for _, x := range []float32{selected.X, selected.X + selected.W/2, selected.X + selected.W} {
 				for _, y := range []float32{selected.Y, selected.Y + selected.H/2, selected.Y + selected.H} {
 					if x != selected.X+selected.W/2 || y != selected.Y+selected.H/2 {
@@ -233,6 +275,11 @@ func (picker *screenshotPicker) selectionView(pixels image.Rectangle, bitmap *ui
 		}
 	}).OnPointer(func(event ui.PointerEvent) {
 		area := canvas.Bounds()
+		if annotations != nil {
+			annotations.pointer(event, selectionViewport(selection.Peek(), area), tool.Peek(), ink.Peek())
+			canvas.Repaint()
+			return
+		}
 		limits := image.Rect(0, 0, int(area.W), int(area.H))
 		point := image.Pt(clamp(int(event.X), 0, limits.Max.X), clamp(int(event.Y), 0, limits.Max.Y))
 		switch event.Kind {
@@ -296,13 +343,20 @@ func (picker *screenshotPicker) selectionView(pixels image.Rectangle, bitmap *ui
 				Style(s.Padding(8, 14), s.Radius(12), s.Background(shellColor), s.TextColor(textColor))
 		})
 		ui.Show(toolbar.Get, func() {
-			const width, height = 428, 62
-			ui.Column().Style(s.Position(s.Absolute), s.Width(width), s.Height(height),
+			const width = 428
+			panelHeight := func() int {
+				if editing.Get() {
+					return 98
+				}
+				return 62
+			}
+			ui.Column().Style(s.Position(s.Absolute), s.Width(width), s.Height(func() float32 { return float32(panelHeight()) }),
 				s.Left(func() float32 {
 					return float32(clamp(selection.Get().Max.X-width, 0, max(0, int(canvas.Bounds().W)-width)))
 				}), s.Top(func() float32 {
 					r := selection.Get()
 					limit := int(canvas.Bounds().H)
+					height := panelHeight()
 					if r.Max.Y+height+8 <= limit {
 						return float32(r.Max.Y + 8)
 					}
@@ -321,15 +375,51 @@ func (picker *screenshotPicker) selectionView(pixels image.Rectangle, bitmap *ui
 					for _, button := range []struct {
 						label  string
 						action captureAction
-					}{{"复制", copyCapture}, {"贴图", pinCapture}, {"保存", saveCapture},
-						{"标注", editCapture}, {"长截图", longCapture}, {"GIF", gifCapture}} {
+					}{{"复制", copyCapture}, {"贴图", pinCapture}, {"保存", saveCapture}} {
 						ui.Button(button.label).Style(buttonBase).OnClick(func() { perform(button.action) })
 					}
+					ui.Show(editing.Get, func() {
+						ui.Button("更多编辑").Style(buttonBase).OnClick(func() { perform(editCapture) })
+						ui.Button("重选").Style(buttonBase).OnClick(func() {
+							annotations = nil
+							editing.Set(false)
+							toolbar.Set(false)
+							selection.Set(image.Rectangle{})
+							snappedPixels, snappedSelection = image.Rectangle{}, image.Rectangle{}
+							canvas.Repaint()
+						})
+					}, func() {
+						ui.Button("标注").Style(buttonBase).OnClick(startMarkup)
+						ui.Button("长截图").Style(buttonBase).OnClick(func() { perform(longCapture) })
+						ui.Button("GIF").Style(buttonBase).OnClick(func() { perform(gifCapture) })
+					})
 					ui.Button("关闭").Style(buttonBase).OnClick(func() { picker.window.Close() })
+				})
+				ui.Show(editing.Get, func() {
+					ui.Row().Style(s.Gap(4)).Children(func() {
+						for _, item := range []markupTool{penTool, arrowTool, boxTool, mosaicTool} {
+							ui.Button(string(item)).Style(buttonBase, s.BorderWidth(1),
+								s.BorderColor(func() s.Color {
+									if tool.Get() == item {
+										return accent
+									}
+									return buttonFill
+								})).OnClick(func() { tool.Set(item) })
+						}
+						ui.Button(func() string { return markupColors[ink.Get()].name }).
+							Label("切换标注颜色").Style(buttonBase).
+							OnClick(func() { ink.Set((ink.Peek() + 1) % len(markupColors)) })
+						ui.Button("撤销").Style(buttonBase).OnClick(stepMarkup(-1))
+						ui.Button("重做").Style(buttonBase).OnClick(stepMarkup(1))
+					})
 				})
 			})
 		})
 	})
+}
+
+func selectionViewport(r image.Rectangle, area ui.Rect) ui.Rect {
+	return ui.Rect{X: area.X + float32(r.Min.X), Y: area.Y + float32(r.Min.Y), W: float32(r.Dx()), H: float32(r.Dy())}
 }
 
 func windowSelectionDIPs(target, pixels image.Rectangle, area ui.Rect) image.Rectangle {
