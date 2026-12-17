@@ -98,7 +98,7 @@ func matchLaunchApps(apps []launchApp, query string, recent []string) []launchAp
 		}
 		return strings.ToLower(matches[i].app.Name) < strings.ToLower(matches[j].app.Name)
 	})
-	result := make([]launchApp, min(8, len(matches)))
+	result := make([]launchApp, len(matches))
 	for i := range result {
 		result[i] = matches[i].app
 	}

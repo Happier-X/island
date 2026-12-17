@@ -11,6 +11,16 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+const (
+	launcherRowHeight = 37
+	launcherMaxRows   = 9
+	launcherChrome    = 98
+)
+
+func launcherHeight(rows, available int) int {
+	return min(available, launcherChrome+clamp(rows, 1, launcherMaxRows)*launcherRowHeight)
+}
+
 func launcherOpener() func() {
 	var indexed []launchApp
 	var indexedAt time.Time
@@ -22,16 +32,18 @@ func launcherOpener() func() {
 			return
 		}
 		area := mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint()).WorkArea
-		width, height := min(540, area.Width), min(406, area.Height)
+		width, height := min(540, area.Width), launcherHeight(len(indexed), area.Height)
 		if width <= 0 || height <= 0 {
 			return
 		}
-		position := mygo.Point{X: area.X + (area.Width-width)/2, Y: area.Y + (area.Height-height)/3}
+		anchorY := area.Y + (area.Height-launcherHeight(launcherMaxRows, area.Height))/3
+		position := mygo.Point{X: area.X + (area.Width-width)/2, Y: anchorY}
 		var cancel context.CancelFunc
 		var launched *mygo.Window
 		launched = mygo.NewWindow(mygo.WindowOptions{
 			Title: "浮岛应用启动器", Position: &position, Width: width, Height: height,
-			Frameless: true, Transparent: true, DisableResize: true, AlwaysOnTop: true, SkipTaskbar: true,
+			Frameless: true, Transparent: true, DisableResize: true, DisableShadow: true,
+			AlwaysOnTop: true, SkipTaskbar: true,
 			Content: ui.View(func() {
 				c := ui.Current()
 				apps := ui.NewSignalFunc(indexed, nil)
@@ -70,7 +82,13 @@ func launcherOpener() func() {
 					launched.Close()
 					return nil
 				}
-				launcherView(apps, status, recent, run, func() { launched.Close() }, refresh)
+				launcherView(apps, status, recent, run, func() { launched.Close() }, refresh, func(rows int) {
+					next := launcherHeight(rows, area.Height)
+					if height != next {
+						height = next
+						launched.SetBounds(mygo.Rectangle{X: position.X, Y: position.Y, Width: width, Height: next})
+					}
+				})
 				if indexedAt.IsZero() || time.Since(indexedAt) > time.Minute {
 					refresh()
 				}
@@ -88,15 +106,17 @@ func launcherOpener() func() {
 	}
 }
 
-func launcherView(apps *ui.Signal[[]launchApp], status *ui.Signal[string], recent []string, run func(launchApp) error, closeWindow, refresh func()) {
+func launcherView(apps *ui.Signal[[]launchApp], status *ui.Signal[string], recent []string, run func(launchApp) error, closeWindow, refresh func(), resize func(int)) {
 	ui.Current().Root().Style(s.Background(s.Transparent))
 	query := ui.NewSignal("")
 	selected := ui.NewSignal(0)
 	matches := ui.NewMemoFunc(func() []launchApp { return matchLaunchApps(apps.Get(), query.Get(), recent) }, slices.Equal)
-	ui.Watch(query.Get, func(_, _ string) { selected.Set(0) })
+	var list *ui.ListElement[launchApp, string]
 	move := func(delta int) {
 		if count := len(matches.Peek()); count > 0 {
-			selected.Set(clamp(selected.Peek()+delta, 0, count-1))
+			index := clamp(selected.Peek()+delta, 0, count-1)
+			selected.Set(index)
+			list.ScrollTo(index, 0)
 		}
 	}
 	open := func(app launchApp) {
@@ -128,21 +148,20 @@ func launcherView(apps *ui.Signal[[]launchApp], status *ui.Signal[string], recen
 					return false
 				}
 				return true
-			}).Label("搜索应用").Style(s.Width(s.Fill), s.Padding(10, 12),
+			}).Label("搜索应用").Style(s.Width(s.Fill), s.Height(40), s.Padding(8, 12),
 			s.Background(buttonFill), s.TextColor(textColor)).AutoFocus()
-		ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.Gap(4)).Children(func() {
-			ui.Dynamic(func() {
-				for index, app := range matches.Get() {
-					ui.Button(app.Name).Style(buttonBase, s.Width(s.Fill), s.Height(33), s.Justify(s.Start),
-						s.Background(func() s.Color {
-							if selected.Get() == index {
-								return s.Hex("#352D4A")
-							}
-							return buttonFill
-						})).OnClick(func() { open(app) })
-				}
+		list = ui.List(matches, func(app launchApp) string { return app.AppID }, func(app launchApp, row ui.ListRow) {
+			ui.Box().Style(s.Width(s.Fill), s.Height(launcherRowHeight), s.PaddingBottom(4)).Children(func() {
+				ui.Button(app.Name).Style(buttonBase, s.Width(s.Fill), s.Height(33), s.Justify(s.Start),
+					s.Background(func() s.Color {
+						if selected.Get() == row.Index() {
+							return s.Hex("#352D4A")
+						}
+						return buttonFill
+					})).OnClick(func() { open(app) })
 			})
-		})
+		}).RowHeight(launcherRowHeight)
+		list.Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
 		ui.Text(func() string {
 			if message := status.Get(); message != "" {
 				return message
@@ -151,6 +170,14 @@ func launcherView(apps *ui.Signal[[]launchApp], status *ui.Signal[string], recen
 				return "没有匹配的应用"
 			}
 			return "↑ ↓ 选择  ·  Enter 启动  ·  Esc 关闭"
-		}).Style(s.TextColor(mutedColor), s.FontSize(12))
+		}).Style(s.TextColor(mutedColor), s.FontSize(12), s.Height(16))
+	})
+	ui.Watch(query.Get, func(_, _ string) {
+		selected.Set(0)
+		list.ScrollTo(0, s.Start)
+	})
+	ui.Watch(func() int { return len(matches.Get()) }, func(count, _ int) {
+		selected.Set(clamp(selected.Peek(), 0, max(0, count-1)))
+		resize(count)
 	})
 }
