@@ -15,9 +15,9 @@ import (
 
 type screenshotPicker struct {
 	window     *mygo.Window
-	longWindow *mygo.Window
+	finishLong func()
 	stopGIF    func()
-	gifStatus  func(bool)
+	trayStatus func(captureAction)
 }
 
 type captureAction uint8
@@ -41,8 +41,8 @@ func (picker *screenshotPicker) open(island *mygo.Window) error {
 		picker.window.Focus()
 		return nil
 	}
-	if picker.longWindow != nil {
-		picker.longWindow.Focus()
+	if picker.finishLong != nil {
+		picker.finishLong()
 		return nil
 	}
 	display := mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint())

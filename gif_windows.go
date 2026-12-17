@@ -24,8 +24,8 @@ var gifPalette = makeGIFPalette()
 func (picker *screenshotPicker) recordGIF(parent *mygo.Window, display mygo.Display, crop image.Rectangle, restore func()) {
 	ctx, stop := context.WithTimeout(context.Background(), gifDuration)
 	picker.stopGIF = stop
-	if picker.gifStatus != nil {
-		picker.gifStatus(true)
+	if picker.trayStatus != nil {
+		picker.trayStatus(gifCapture)
 	}
 	flushDesktop.Call()
 	go func() {
@@ -35,8 +35,8 @@ func (picker *screenshotPicker) recordGIF(parent *mygo.Window, display mygo.Disp
 		})
 		mygo.RunOnMain(func() {
 			picker.stopGIF = nil
-			if picker.gifStatus != nil {
-				picker.gifStatus(false)
+			if picker.trayStatus != nil {
+				picker.trayStatus(copyCapture)
 			}
 			restore()
 			if err != nil {

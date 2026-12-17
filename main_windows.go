@@ -92,14 +92,17 @@ func main() {
 		if err != nil {
 			log.Print(err)
 		} else {
-			picker.gifStatus = func(active bool) {
+			picker.trayStatus = func(action captureAction) {
 				label, tip := "截图", appName
-				if active {
+				switch action {
+				case gifCapture:
 					label, tip = "停止 GIF 录制", appName+" · 正在录制 GIF"
+				case longCapture:
+					label, tip = "完成长截图", appName+" · 正在采集长截图"
 				}
 				screenshotItem.SetLabel(label)
 				tray.SetToolTip(tip)
-				if err := tray.SetIcon(trayIcon(active), false); err != nil {
+				if err := tray.SetIcon(trayIcon(action == gifCapture), false); err != nil {
 					log.Print(err)
 				}
 			}

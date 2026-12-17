@@ -35,3 +35,21 @@ func TestScrollStitch(t *testing.T) {
 		t.Fatalf("stitched image %v does not reproduce the original page", got.Bounds())
 	}
 }
+
+func TestLongPanelPlacementAvoidsCaptureArea(t *testing.T) {
+	work := image.Rect(-1920, 0, 0, 1040)
+	size := image.Pt(418, 108)
+	for _, selected := range []image.Rectangle{
+		image.Rect(-1700, 30, -220, 890),
+		image.Rect(-1900, 0, -550, 1040),
+	} {
+		position, fits := longPanelPosition(work, selected, size)
+		panel := image.Rectangle{Min: position, Max: position.Add(size)}
+		if !fits || !panel.In(work) || panel.Overlaps(selected) {
+			t.Fatalf("panel %v overlaps selected area %v or leaves screen %v", panel, selected, work)
+		}
+	}
+	if _, fits := longPanelPosition(work, work, size); fits {
+		t.Fatal("full-screen capture should require hiding the panel")
+	}
+}
