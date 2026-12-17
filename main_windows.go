@@ -11,7 +11,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-const appName = "浮岛"
+// Set to "development" by the linker for local builds.
+var buildMode = "release"
 
 func islandBounds(expanded bool) mygo.Rectangle {
 	width, height := 224, 38
@@ -19,13 +20,21 @@ func islandBounds(expanded bool) mygo.Rectangle {
 		width, height = 374, 272
 	}
 	area := mygo.Screen.PrimaryDisplay().WorkArea
+	y := area.Y + 8
+	if buildMode == "development" {
+		y = area.Y + max(0, area.Height-height-8)
+	}
 	return mygo.Rectangle{
 		X: area.X + max(0, (area.Width-width)/2),
-		Y: area.Y + 8, Width: width, Height: height,
+		Y: y, Width: width, Height: height,
 	}
 }
 
 func main() {
+	appName, shortcut := "浮岛", "CmdOrCtrl+Alt+I"
+	if buildMode == "development" {
+		appName, shortcut = "浮岛（开发版）", "CmdOrCtrl+Alt+Shift+I"
+	}
 	mygo.App.SetName(appName)
 	if !mygo.App.RequestSingleInstanceLock() {
 		return
@@ -66,7 +75,7 @@ func main() {
 		}); err != nil {
 			log.Print(err)
 		}
-		if err := mygo.GlobalShortcut.Register("CmdOrCtrl+Alt+I", show); err != nil {
+		if err := mygo.GlobalShortcut.Register(shortcut, show); err != nil {
 			log.Print(err)
 		}
 	})
@@ -79,6 +88,9 @@ func trayIcon() []byte {
 	icon := image.NewNRGBA(image.Rect(0, 0, 32, 32))
 	background := color.NRGBA{A: 255}
 	accent := color.NRGBA{R: 195, G: 177, B: 255, A: 255}
+	if buildMode == "development" {
+		accent = color.NRGBA{R: 255, G: 192, B: 111, A: 255}
+	}
 	for y := 0; y < 32; y++ {
 		for x := 0; x < 32; x++ {
 			dx, dy := x-clamp(x, 8, 23), y-16
