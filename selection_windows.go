@@ -15,9 +15,23 @@ import (
 type screenshotPicker struct {
 	window     *mygo.Window
 	longWindow *mygo.Window
+	stopGIF    func()
+	gifStatus  func(bool)
 }
 
+type captureMode uint8
+
+const (
+	stillCapture captureMode = iota
+	longCapture
+	gifCapture
+)
+
 func (picker *screenshotPicker) open(island *mygo.Window) error {
+	if picker.stopGIF != nil {
+		picker.stopGIF()
+		return nil
+	}
 	if picker.window != nil {
 		picker.window.Focus()
 		return nil
@@ -44,15 +58,18 @@ func (picker *screenshotPicker) open(island *mygo.Window) error {
 		return err
 	}
 	bitmap := ui.NewBitmap(snapshot)
-	longCapture := false
-	finish := func(crop image.Rectangle, long bool) {
-		longCapture = long
+	mode := stillCapture
+	finish := func(crop image.Rectangle, selected captureMode) {
+		mode = selected
 		picker.window.Close()
-		if long {
+		switch mode {
+		case longCapture:
 			picker.openLongCapture(display, snapshot, crop, restore)
-			return
+		case gifCapture:
+			picker.recordGIF(island, display, crop, restore)
+		default:
+			showScreenshot(snapshot.SubImage(crop))
 		}
-		showScreenshot(snapshot.SubImage(crop))
 	}
 	picker.window = mygo.NewWindow(mygo.WindowOptions{
 		Title: "浮岛截图", Position: &mygo.Point{X: bounds.X, Y: bounds.Y},
@@ -64,7 +81,7 @@ func (picker *screenshotPicker) open(island *mygo.Window) error {
 	})
 	picker.window.OnClosed(func() {
 		picker.window = nil
-		if !longCapture {
+		if mode == stillCapture {
 			restore()
 		}
 	})
@@ -83,15 +100,24 @@ func showScreenshot(img image.Image) {
 	}
 }
 
-func (picker *screenshotPicker) selectionView(pixels image.Rectangle, bitmap *ui.Bitmap, finish func(image.Rectangle, bool)) {
+func (picker *screenshotPicker) selectionView(pixels image.Rectangle, bitmap *ui.Bitmap, finish func(image.Rectangle, captureMode)) {
 	var start, end ui.Point
 	dragging := false
-	long := ui.NewSignal(false)
-	toggleLong := func() { long.Set(!long.Peek()) }
+	mode := ui.NewSignal(stillCapture)
+	selectMode := func(next captureMode) func() {
+		return func() {
+			if mode.Peek() == next {
+				mode.Set(stillCapture)
+			} else {
+				mode.Set(next)
+			}
+		}
+	}
 
 	ui.Shortcut(0, ui.KeyEscape, func() { picker.window.Close() })
-	ui.Shortcut(0, ui.KeyEnter, func() { finish(pixels, false) })
-	ui.Shortcut(0, ui.KeyL, toggleLong)
+	ui.Shortcut(0, ui.KeyEnter, func() { finish(pixels, stillCapture) })
+	ui.Shortcut(0, ui.KeyL, selectMode(longCapture))
+	ui.Shortcut(0, ui.KeyR, selectMode(gifCapture))
 	canvas := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center),
 		s.PaddingTop(20), s.Cursor(s.CursorCrosshair))
 	canvas.Draw(func(p *ui.Painter, area ui.Rect) {
@@ -126,11 +152,11 @@ func (picker *screenshotPicker) selectionView(pixels image.Rectangle, bitmap *ui
 			if dragging && event.Button == 0 {
 				dragging = false
 				if crop := selectionPixels(start, point, area, pixels); !crop.Empty() {
-					if long.Peek() && (crop.Dx() < 16 || crop.Dy() < 48) {
+					if mode.Peek() == longCapture && (crop.Dx() < 16 || crop.Dy() < 48) {
 						canvas.Repaint()
 						return
 					}
-					finish(crop, long.Peek())
+					finish(crop, mode.Peek())
 					return
 				}
 			}
@@ -141,17 +167,27 @@ func (picker *screenshotPicker) selectionView(pixels image.Rectangle, bitmap *ui
 	}).Children(func() {
 		ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Padding(6, 10), s.Radius(12), s.Background(shellColor)).Children(func() {
 			ui.Text(func() string {
-				if long.Get() {
+				switch mode.Get() {
+				case longCapture:
 					return "拖动框选可滚动的内容  ·  Esc 取消"
+				case gifCapture:
+					return "拖动框选录制区域  ·  Esc 取消"
+				default:
+					return "拖动框选  ·  Enter 截当前屏幕  ·  Esc 取消"
 				}
-				return "拖动框选  ·  Enter 截当前屏幕  ·  Esc 取消"
 			}).Style(s.TextColor(textColor))
 			ui.Button(func() string {
-				if long.Get() {
+				if mode.Get() == longCapture {
 					return "切回普通截图"
 				}
 				return "长截图"
-			}).Style(buttonBase).OnClick(toggleLong)
+			}).Style(buttonBase).OnClick(selectMode(longCapture))
+			ui.Button(func() string {
+				if mode.Get() == gifCapture {
+					return "取消录制模式"
+				}
+				return "录制 GIF"
+			}).Style(buttonBase).OnClick(selectMode(gifCapture))
 		})
 	})
 }

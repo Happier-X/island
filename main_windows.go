@@ -76,17 +76,31 @@ func main() {
 				})
 			}
 		}
-		if _, err := mygo.NewTray(mygo.TrayOptions{
-			Icon: trayIcon(), ToolTip: appName,
+		screenshotItem := &mygo.MenuItem{Label: "截图", Click: func(*mygo.MenuItem, *mygo.Window) { runTool(screenshot) }}
+		tray, err := mygo.NewTray(mygo.TrayOptions{
+			Icon: trayIcon(false), ToolTip: appName,
 			Menu: mygo.NewMenu([]*mygo.MenuItem{
 				{Label: "显示浮岛", Click: func(*mygo.MenuItem, *mygo.Window) { show() }},
 				{Label: "隐藏浮岛", Click: func(*mygo.MenuItem, *mygo.Window) { window.Hide() }},
-				{Label: "截图", Click: func(*mygo.MenuItem, *mygo.Window) { runTool(screenshot) }},
+				screenshotItem,
 				{Label: "贴剪贴板", Click: func(*mygo.MenuItem, *mygo.Window) { runTool(pinClipboard) }},
 				{Label: "退出", Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
 			}),
-		}); err != nil {
+		})
+		if err != nil {
 			log.Print(err)
+		} else {
+			picker.gifStatus = func(active bool) {
+				label, tip := "截图", appName
+				if active {
+					label, tip = "停止 GIF 录制", appName+" · 正在录制 GIF"
+				}
+				screenshotItem.SetLabel(label)
+				tray.SetToolTip(tip)
+				if err := tray.SetIcon(trayIcon(active), false); err != nil {
+					log.Print(err)
+				}
+			}
 		}
 		if err := mygo.GlobalShortcut.Register(shortcut, show); err != nil {
 			log.Print(err)
@@ -100,12 +114,15 @@ func main() {
 	}
 }
 
-func trayIcon() []byte {
+func trayIcon(recording bool) []byte {
 	icon := image.NewNRGBA(image.Rect(0, 0, 32, 32))
 	background := color.NRGBA{A: 255}
 	accent := color.NRGBA{R: 195, G: 177, B: 255, A: 255}
 	if buildMode == "development" {
 		accent = color.NRGBA{R: 255, G: 192, B: 111, A: 255}
+	}
+	if recording {
+		accent = color.NRGBA{R: 255, G: 75, B: 92, A: 255}
 	}
 	for y := 0; y < 32; y++ {
 		for x := 0; x < 32; x++ {

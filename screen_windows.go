@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"image"
+	"runtime"
 	"syscall"
 	"unsafe"
 )
@@ -41,11 +42,25 @@ type bitmapInfoHeader struct {
 }
 
 func captureMonitor(handle uintptr) (*image.RGBA, error) {
+	return captureMonitorRegion(handle, nil)
+}
+
+func captureMonitorRegion(handle uintptr, region *image.Rectangle) (*image.RGBA, error) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	info := screenMonitorInfo{size: uint32(unsafe.Sizeof(screenMonitorInfo{}))}
 	if ok, _, err := monitorInfo.Call(handle, uintptr(unsafe.Pointer(&info))); ok == 0 {
 		return nil, fmt.Errorf("读取显示器尺寸：%w", err)
 	}
 	bounds := info.monitor
+	if region != nil {
+		monitorSize := image.Rect(0, 0, int(bounds.right-bounds.left), int(bounds.bottom-bounds.top))
+		if region.Empty() || !region.In(monitorSize) {
+			return nil, fmt.Errorf("显示器尺寸已变化，所选区域不可用")
+		}
+		bounds.right, bounds.bottom = bounds.left+int32(region.Max.X), bounds.top+int32(region.Max.Y)
+		bounds.left, bounds.top = bounds.left+int32(region.Min.X), bounds.top+int32(region.Min.Y)
+	}
 	width, height := bounds.right-bounds.left, bounds.bottom-bounds.top
 	if width <= 0 || height <= 0 {
 		return nil, fmt.Errorf("显示器尺寸无效：%d × %d", width, height)
