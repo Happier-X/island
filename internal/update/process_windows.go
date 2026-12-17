@@ -5,7 +5,22 @@ import (
 	"os/exec"
 	"syscall"
 	"time"
+	"unsafe"
 )
+
+// HoldInstallerMutex lets Setup and the uninstaller detect an active release.
+func HoldInstallerMutex() (func(), error) {
+	name, err := syscall.UTF16PtrFromString(`Local\HappierX.Island.Release`)
+	if err != nil {
+		return nil, err
+	}
+	createMutex := syscall.NewLazyDLL("kernel32.dll").NewProc("CreateMutexW")
+	handle, _, err := createMutex.Call(0, 0, uintptr(unsafe.Pointer(name)))
+	if handle == 0 {
+		return nil, err
+	}
+	return func() { _ = syscall.CloseHandle(syscall.Handle(handle)) }, nil
+}
 
 func configureHelper(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}

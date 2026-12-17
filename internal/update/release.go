@@ -117,10 +117,10 @@ func AssetName(goos, arch string) string {
 	switch goos {
 	case "windows":
 		if arch == "amd64" {
-			return "Island.exe"
+			return "Island-Setup.exe"
 		}
 		if arch == "arm64" {
-			return "Island-windows-arm64.exe"
+			return "Island-Setup-arm64.exe"
 		}
 	case "darwin":
 		return "Island-darwin-" + arch + ".app.zip"

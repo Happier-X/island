@@ -39,13 +39,15 @@ func StartInstall(directory, packagePath string, release Release, notify bool) e
 	if err != nil {
 		return err
 	}
-	// Check end-user directory permissions before handing off to the helper.
-	test, err := os.CreateTemp(filepath.Dir(target), ".island-permission-")
-	if err != nil {
-		return fmt.Errorf("当前安装位置不可写：%w", err)
-	}
-	if err := errors.Join(test.Close(), os.Remove(test.Name())); err != nil {
-		return err
+	if runtime.GOOS != "windows" {
+		// Windows Setup creates and validates the installation directory itself.
+		test, err := os.CreateTemp(filepath.Dir(target), ".island-permission-")
+		if err != nil {
+			return fmt.Errorf("当前安装位置不可写：%w", err)
+		}
+		if err := errors.Join(test.Close(), os.Remove(test.Name())); err != nil {
+			return err
+		}
 	}
 	jobDir, err := os.MkdirTemp(directory, "install-")
 	if err != nil {
@@ -108,15 +110,55 @@ func RunHelper(jobFile string) error {
 		log.Print(err)
 		return err
 	}
-	err = applyInstall(job, cache, restart)
+	if runtime.GOOS == "windows" {
+		err = applyWindowsInstall(job, cache, filepath.Dir(jobFile))
+	} else {
+		err = applyInstall(job, cache, restart)
+	}
 	if err != nil {
 		log.Printf("更新安装失败：%v", err)
 		_ = saveResult(cache, InstallResult{job.Release.Version, err.Error(), job.Notify})
-		if restartErr := restart(job.Target, cache); restartErr != nil {
-			log.Printf("旧版重新启动失败：%v", restartErr)
+		previous := job.Target
+		if runtime.GOOS == "windows" {
+			previous = job.Program
+		}
+		if restartErr := restart(previous, cache); restartErr != nil {
+			log.Printf("浮岛重新启动失败：%v", restartErr)
 		}
 	}
 	return err
+}
+
+func applyWindowsInstall(job installJob, cache, workDir string) error {
+	// The download cache is not executable by name. Stage a copy and verify the
+	// exact bytes that will be executed, then retain the cache if Setup fails.
+	installer := filepath.Join(workDir, "Island-Setup.exe")
+	if err := copyFile(job.Package, installer, 0o700); err != nil {
+		return err
+	}
+	defer os.Remove(installer)
+	if err := Verify(installer, job.Release.Size, job.Release.SHA256); err != nil {
+		return err
+	}
+	command := exec.Command(installer, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-",
+		"/RESTARTEXITCODE=3010", "/DIR="+filepath.Dir(job.Target), "/LOG="+filepath.Join(cache, "setup.log"))
+	configureHelper(command)
+	log.Printf("运行浮岛 %s 的 Windows 安装器", job.Release.Version)
+	if err := command.Run(); err != nil {
+		return fmt.Errorf("Windows 安装器执行失败（详见 setup.log）：%w", err)
+	}
+	if info, err := os.Stat(job.Target); err != nil || !info.Mode().IsRegular() {
+		return errors.New("安装器退出后未找到浮岛程序")
+	}
+	if err := saveResult(cache, InstallResult{Version: job.Release.Version, Notify: job.Notify}); err != nil {
+		log.Printf("无法记录安装结果：%v", err)
+	}
+	if err := restart(job.Target, cache); err != nil {
+		return fmt.Errorf("已安装更新，重新启动失败：%w", err)
+	}
+	log.Printf("更新 %s 已安装并请求重启", job.Release.Version)
+	_ = os.Remove(job.Package)
+	return nil
 }
 
 func applyInstall(job installJob, cache string, relaunch func(string, string) error) error {
@@ -176,7 +218,11 @@ func applyInstall(job installJob, cache string, relaunch func(string, string) er
 func installTarget(platform, program, appImage string) (string, error) {
 	switch platform {
 	case "windows":
-		return program, nil
+		local, err := os.UserCacheDir()
+		if err != nil || !filepath.IsAbs(local) {
+			return "", errors.New("无法找到 Windows 当前用户的安装目录")
+		}
+		return filepath.Join(local, "Programs", "Island", "Island.exe"), nil
 	case "darwin":
 		for path := filepath.Dir(program); path != filepath.Dir(path); path = filepath.Dir(path) {
 			if strings.HasSuffix(path, ".app") {
@@ -248,6 +294,7 @@ func restart(target, cache string) error {
 		command = exec.Command("/usr/bin/open", "-a", target, "--args", restartFlag, cache)
 	} else {
 		command = exec.Command(target, restartFlag, cache)
+		command.Dir = filepath.Dir(target)
 		if runtime.GOOS == "linux" {
 			for _, variable := range os.Environ() {
 				name, _, _ := strings.Cut(variable, "=")

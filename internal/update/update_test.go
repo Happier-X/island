@@ -31,18 +31,22 @@ func TestSemanticVersions(t *testing.T) {
 }
 
 func TestOfficialReleaseNeedsDigest(t *testing.T) {
+	asset := AssetName("windows", "amd64")
+	if asset != "Island-Setup.exe" {
+		t.Fatalf("expected Windows setup package, got %q", asset)
+	}
 	var digest atomic.Value
 	digest.Store("")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprintf(w, `{"tag_name":"v0.4.0","body":"notes","assets":[{"name":"Island.exe","state":"uploaded","size":8,"browser_download_url":"https://github.com/Happier-X/island/releases/download/v0.4.0/Island.exe","digest":%q}]}`, digest.Load())
+		fmt.Fprintf(w, `{"tag_name":"v0.4.0","body":"notes","assets":[{"name":"Island.exe","state":"uploaded","size":8,"browser_download_url":"https://github.com/Happier-X/island/releases/download/v0.4.0/Island.exe","digest":"sha256:%s"},{"name":%q,"state":"uploaded","size":8,"browser_download_url":"https://github.com/Happier-X/island/releases/download/v0.4.0/%s","digest":%q}]}`, strings.Repeat("a", 64), asset, asset, digest.Load())
 	}))
 	defer server.Close()
 	service := Service{HTTP: server.Client(), API: server.URL}
-	if _, err := service.checkOnce(context.Background(), "0.3.0", "Island.exe"); err == nil {
+	if _, err := service.checkOnce(context.Background(), "0.3.0", asset); err == nil {
 		t.Fatal("accepted unchecked release")
 	}
 	digest.Store("sha256:" + strings.Repeat("a", 64))
-	release, err := service.checkOnce(context.Background(), "0.3.0", "Island.exe")
+	release, err := service.checkOnce(context.Background(), "0.3.0", asset)
 	if err != nil || release == nil || release.Notes != "notes" || release.Size != 8 {
 		t.Fatalf("unexpected release: %+v, %v", release, err)
 	}

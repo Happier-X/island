@@ -102,7 +102,7 @@ func startAppUpdater(parent *mygo.Window, busy func() bool) *appUpdater {
 		if result.Notify {
 			message := "已重启并更新到 " + result.Version
 			if result.Error != "" {
-				message = "更新未能安装，已尝试恢复原版本。"
+				message = "更新流程遇到错误，请查看更新日志。"
 			}
 			go func() {
 				_, _ = mygo.Dialog.Message(mygo.MessageOptions{Parent: parent, Title: "浮岛更新", Message: message})

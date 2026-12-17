@@ -7,6 +7,8 @@ import (
 	"image/png"
 	"log"
 
+	"island/internal/update"
+
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -41,6 +43,14 @@ func main() {
 	mygo.App.SetName(appName)
 	if !mygo.App.RequestSingleInstanceLock() {
 		return
+	}
+	if buildMode == "release" {
+		releaseMutex, err := update.HoldInstallerMutex()
+		if err != nil {
+			log.Print(err)
+		} else {
+			defer releaseMutex()
+		}
 	}
 	if path, err := settingsPath(); err == nil {
 		localSettings, err = readSettings(path)

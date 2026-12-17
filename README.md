@@ -27,11 +27,11 @@
 
 ## 构建与运行
 
-适用于 Windows，构建需要 Go 1.27.3 或更新版本。在项目目录中打开 PowerShell。
+适用于 Windows，构建需要 Go 1.27.3 或更新版本，以及支持 `x64compatible` 的 [Inno Setup 6.3 或更新版本](https://jrsoftware.org/isinfo.php)。在项目目录中打开 PowerShell。
 
 ```powershell
 .\scripts\build-release.ps1 -Version v0.3.1
-& .\dist\release-v0.3.1\Island.exe
+& .\dist\release-v0.3.1\Island-Setup.exe
 ```
 
 初次验收时，可以观察悬浮条是否在屏幕顶部置顶，测试展开和收起、计时暂停和继续、托盘隐藏与快捷键恢复。
@@ -50,7 +50,7 @@
 
 在设置的「截图保存」中选择目录和 PNG 或 JPEG。截图选区按 Ctrl+Shift+S 或点「快存」可直接写入文件。打开自动保存后，截图复制或贴图时也会写一份副本；手动「保存」仍可选择位置并保存为 PNG。默认目录为用户图片文件夹下的 Island（开发版为 Island-dev）。
 
-日常使用时，从 [GitHub Releases](https://github.com/Happier-X/island/releases) 下载 `Island.exe`，放进 `%LOCALAPPDATA%\Programs\Island`，再为它创建开始菜单快捷方式。更新时先通过托盘退出正式版，再换成新下载的文件。
+日常使用时，从 [GitHub Releases](https://github.com/Happier-X/island/releases) 下载 `Island-Setup.exe`。安装器为当前用户安装到 `%LOCALAPPDATA%\Programs\Island`，创建开始菜单快捷方式，并在 Windows「已安装的应用」中添加卸载入口。首次迁移时，请先在托盘退出旧版，再运行安装器。新旧正式版共用原来的配置和截图历史。便携版放在其他目录时，可在确认安装版可用后自行删除旧文件和旧快捷方式。
 
 开发时，在源码目录运行更新脚本。脚本先构建，成功后关闭旧开发版、替换程序并启动新版。新版在屏幕底部显示，有独立的托盘图标和实例标识，按 Ctrl+Alt+Shift+I 可呼出。正式版继续使用 Ctrl+Alt+I。
 
@@ -58,7 +58,7 @@
 .\scripts\update-dev.ps1
 ```
 
-如果 Go 未加入 PATH，可以传入 `-Go` 并指定 `go.exe` 的路径。
+如果 Go 未加入 PATH，可以传入 `-Go` 并指定 `go.exe` 的路径。构建正式版时，也可通过 `-Iscc` 指定 `ISCC.exe` 的路径。发布到 GitHub Releases 的正式资产是 `Island-Setup.exe`，`payload` 目录是安装器的构建输入。
 
 ## 应用内更新
 
@@ -66,6 +66,6 @@
 
 镜像只用于下载，版本信息、大小和 SHA-256 可信来源为 GitHub 官方 API。内置 `gh-proxy.com` 和 `gh-proxy.org`，探活失败时回到 GitHub 官方源。可通过环境变量 `ISLAND_UPDATE_MIRRORS` 配置逗号分隔的 HTTPS 镜像前缀；空值表示直连。断电或中断留下的部分文件在支持 HTTP Range 的来源继续下载。下载与安装日志放在各版本配置目录下的 `update` 文件夹。
 
-Windows 正式包以稍后退出的辅助进程替换同目录里的便携 `Island.exe`。目录需可写，安装失败时尝试恢复旧版本。未来发布的 macOS 包可使用 `Island-darwin-<arch>.app.zip`（根目录 `Island.app`），Linux 可使用 `Island-linux-<arch>.AppImage`。当前浮岛主程序仅提供 Windows 发布，其他平台仅包含更新服务与安装执行器。
+Windows 更新辅助进程在旧进程结束后静默执行已校验的 Inno Setup 安装包。安装成功后从安装目录启动浮岛，安装失败时尝试重新打开原程序，并在 `update\setup.log` 中记录安装器详情。未来发布的 macOS 包可使用 `Island-darwin-<arch>.app.zip`（根目录 `Island.app`），Linux 可使用 `Island-linux-<arch>.AppImage`。当前浮岛主程序仅提供 Windows 发布，其他平台仅包含更新服务与安装执行器。
 
-应用内更新需要发布时注入版本号。没有内置更新器的旧版本需要先手动替换一次，开发版继续使用本地更新脚本。
+应用内更新需要发布时注入版本号。旧便携版需先手动运行安装包完成迁移，开发版继续使用本地更新脚本。
