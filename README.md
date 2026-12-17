@@ -31,11 +31,10 @@ go build -tags mygo_nowebview -ldflags "-H windowsgui" -o .\dist\Island.exe .
 
 日常使用时，从 [GitHub Releases](https://github.com/Happier-X/island/releases) 下载 `Island.exe`，放进 `%LOCALAPPDATA%\Programs\Island`，再为它创建开始菜单快捷方式。更新时先通过托盘退出正式版，再换成新下载的文件。
 
-开发时，在源码目录里构建独立的开发版。它在屏幕底部显示，有独立的托盘图标和实例标识，按 Ctrl+Alt+Shift+I 可呼出。正式版继续使用 Ctrl+Alt+I。
+开发时，在源码目录运行更新脚本。脚本先构建，成功后关闭旧开发版、替换程序并启动新版。新版在屏幕底部显示，有独立的托盘图标和实例标识，按 Ctrl+Alt+Shift+I 可呼出。正式版继续使用 Ctrl+Alt+I。
 
 ```powershell
-go build -tags mygo_nowebview -ldflags "-H windowsgui -X main.buildMode=development" -o .\dist\Island-dev.exe .
-& .\dist\Island-dev.exe
+.\scripts\update-dev.ps1
 ```
 
-再次构建前，从开发版托盘菜单退出开发版。
+如果 Go 未加入 PATH，可以传入 `-Go` 并指定 `go.exe` 的路径。
