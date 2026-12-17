@@ -1,0 +1,101 @@
+package main
+
+import (
+	"bytes"
+	"image"
+	"image/color"
+	"image/png"
+	"log"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+)
+
+const appName = "浮岛"
+
+func islandBounds(expanded bool) mygo.Rectangle {
+	width, height := 224, 38
+	if expanded {
+		width, height = 374, 272
+	}
+	area := mygo.Screen.PrimaryDisplay().WorkArea
+	return mygo.Rectangle{
+		X: area.X + max(0, (area.Width-width)/2),
+		Y: area.Y + 8, Width: width, Height: height,
+	}
+}
+
+func main() {
+	mygo.App.SetName(appName)
+	if !mygo.App.RequestSingleInstanceLock() {
+		return
+	}
+
+	var window *mygo.Window
+	var expanded bool
+	show := func() {
+		if window != nil {
+			window.SetBounds(islandBounds(expanded))
+			window.Show()
+			window.Focus()
+		}
+	}
+	mygo.App.OnSecondInstance(func([]string, string) { show() })
+	mygo.App.WhenReady(func() {
+		bounds := islandBounds(false)
+		window = mygo.NewWindow(mygo.WindowOptions{
+			Title: appName, Position: &mygo.Point{X: bounds.X, Y: bounds.Y},
+			Width: bounds.Width, Height: bounds.Height,
+			Frameless: true, Transparent: true, AlwaysOnTop: true, SkipTaskbar: true,
+			DisableResize: true, DisableShadow: true,
+			Content: ui.View(func() {
+				islandView(func(open bool) {
+					expanded = open
+					window.SetBounds(islandBounds(expanded))
+				})
+			}),
+		})
+		window.OnClosed(func() { mygo.App.Quit() })
+		if _, err := mygo.NewTray(mygo.TrayOptions{
+			Icon: trayIcon(), ToolTip: appName,
+			Menu: mygo.NewMenu([]*mygo.MenuItem{
+				{Label: "显示浮岛", Click: func(*mygo.MenuItem, *mygo.Window) { show() }},
+				{Label: "隐藏浮岛", Click: func(*mygo.MenuItem, *mygo.Window) { window.Hide() }},
+				{Label: "退出", Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
+			}),
+		}); err != nil {
+			log.Print(err)
+		}
+		if err := mygo.GlobalShortcut.Register("CmdOrCtrl+Alt+I", show); err != nil {
+			log.Print(err)
+		}
+	})
+	if err := mygo.App.Run(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func trayIcon() []byte {
+	icon := image.NewNRGBA(image.Rect(0, 0, 32, 32))
+	background := color.NRGBA{A: 255}
+	accent := color.NRGBA{R: 195, G: 177, B: 255, A: 255}
+	for y := 0; y < 32; y++ {
+		for x := 0; x < 32; x++ {
+			dx, dy := x-clamp(x, 8, 23), y-16
+			if dx*dx+dy*dy <= 56 {
+				icon.SetNRGBA(x, y, background)
+			}
+			dx = x - 16
+			if dx*dx+dy*dy <= 16 {
+				icon.SetNRGBA(x, y, accent)
+			}
+		}
+	}
+	var data bytes.Buffer
+	_ = png.Encode(&data, icon)
+	return data.Bytes()
+}
+
+func clamp(value, low, high int) int {
+	return min(max(value, low), high)
+}
