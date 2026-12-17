@@ -55,7 +55,17 @@ try {
     )) $bitmapType
     try {
         $result = Wait-Operation ($engine.RecognizeAsync($bitmap)) $resultType
-        [Console]::Write(($result.Lines | ForEach-Object { $_.Text }) -join [Environment]::NewLine)
+        $words = @(foreach ($line in $result.Lines) {
+            foreach ($word in $line.Words) {
+                $box = $word.BoundingRect
+                @{ text = $word.Text; x = $box.X; y = $box.Y; width = $box.Width; height = $box.Height }
+            }
+        })
+        $layout = @{
+            text = ($result.Lines | ForEach-Object { $_.Text }) -join [Environment]::NewLine
+            words = $words
+        }
+        [Console]::Write(($layout | ConvertTo-Json -Compress -Depth 4))
     } finally {
         $bitmap.Dispose()
     }
