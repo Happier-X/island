@@ -31,11 +31,11 @@ func editorView(doc *markupDocument, window func() *mygo.Window, status *ui.Sign
 	applied := ui.NewSignal(0)
 	count := ui.NewSignal(0)
 	var active markup
-	bitmap := ui.NewBitmap(copyPixels(doc.pixels, doc.pixels.Bounds()))
+	bitmap := previewBitmap(doc.pixels)
 	var canvas ui.Element
 	refresh := func() {
 		active = markup{}
-		bitmap = ui.NewBitmap(copyPixels(doc.pixels, doc.pixels.Bounds()))
+		bitmap = previewBitmap(doc.pixels)
 		applied.Set(doc.applied)
 		count.Set(len(doc.edits))
 		canvas.Repaint()
@@ -144,6 +144,23 @@ func editorView(doc *markupDocument, window func() *mygo.Window, status *ui.Sign
 		}
 		canvas.Repaint()
 	})
+}
+
+func previewBitmap(pixels *image.RGBA) *ui.Bitmap {
+	const maxSide = 4096
+	w, h := pixels.Bounds().Dx(), pixels.Bounds().Dy()
+	side := max(w, h)
+	if side <= maxSide {
+		return ui.NewBitmap(copyPixels(pixels, pixels.Bounds()))
+	}
+	width, height := max(1, w*maxSide/side), max(1, h*maxSide/side)
+	preview := image.NewRGBA(image.Rect(0, 0, width, height))
+	for y := 0; y < height; y++ {
+		for x := 0; x < width; x++ {
+			preview.SetRGBA(x, y, pixels.RGBAAt(x*w/width, y*h/height))
+		}
+	}
+	return ui.NewBitmap(preview)
 }
 
 func fittedImage(area ui.Rect, bounds image.Rectangle, zoom float64) ui.Rect {

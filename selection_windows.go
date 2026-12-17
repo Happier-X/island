@@ -13,12 +13,17 @@ import (
 )
 
 type screenshotPicker struct {
-	window *mygo.Window
+	window     *mygo.Window
+	longWindow *mygo.Window
 }
 
 func (picker *screenshotPicker) open(island *mygo.Window) error {
 	if picker.window != nil {
 		picker.window.Focus()
+		return nil
+	}
+	if picker.longWindow != nil {
+		picker.longWindow.Focus()
 		return nil
 	}
 	display := mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint())
@@ -39,39 +44,54 @@ func (picker *screenshotPicker) open(island *mygo.Window) error {
 		return err
 	}
 	bitmap := ui.NewBitmap(snapshot)
+	longCapture := false
+	finish := func(crop image.Rectangle, long bool) {
+		longCapture = long
+		picker.window.Close()
+		if long {
+			picker.openLongCapture(display, snapshot, crop, restore)
+			return
+		}
+		showScreenshot(snapshot.SubImage(crop))
+	}
 	picker.window = mygo.NewWindow(mygo.WindowOptions{
 		Title: "浮岛截图", Position: &mygo.Point{X: bounds.X, Y: bounds.Y},
 		Width: bounds.Width, Height: bounds.Height, Frameless: true, AlwaysOnTop: true,
 		SkipTaskbar: true, DisableResize: true, DisableShadow: true,
 		Content: ui.View(func() {
-			picker.selectionView(snapshot, bitmap)
+			picker.selectionView(snapshot.Bounds(), bitmap, finish)
 		}),
 	})
 	picker.window.OnClosed(func() {
 		picker.window = nil
-		restore()
+		if !longCapture {
+			restore()
+		}
 	})
 	picker.window.Focus()
 	return nil
 }
 
-func (picker *screenshotPicker) selectionView(snapshot *image.RGBA, bitmap *ui.Bitmap) {
+func showScreenshot(img image.Image) {
+	var data bytes.Buffer
+	err := png.Encode(&data, img)
+	if err == nil {
+		err = showCapture(data.Bytes(), "", false)
+	}
+	if err != nil {
+		_, _ = mygo.Dialog.Message(mygo.MessageOptions{Title: "浮岛截图", Message: err.Error()})
+	}
+}
+
+func (picker *screenshotPicker) selectionView(pixels image.Rectangle, bitmap *ui.Bitmap, finish func(image.Rectangle, bool)) {
 	var start, end ui.Point
 	dragging := false
-	finish := func(crop image.Rectangle) {
-		var data bytes.Buffer
-		encodeErr := png.Encode(&data, snapshot.SubImage(crop))
-		picker.window.Close()
-		if encodeErr == nil {
-			encodeErr = showCapture(data.Bytes(), "", false)
-		}
-		if encodeErr != nil {
-			_, _ = mygo.Dialog.Message(mygo.MessageOptions{Title: "浮岛截图", Message: encodeErr.Error()})
-		}
-	}
+	long := ui.NewSignal(false)
+	toggleLong := func() { long.Set(!long.Peek()) }
 
 	ui.Shortcut(0, ui.KeyEscape, func() { picker.window.Close() })
-	ui.Shortcut(0, ui.KeyEnter, func() { finish(snapshot.Bounds()) })
+	ui.Shortcut(0, ui.KeyEnter, func() { finish(pixels, false) })
+	ui.Shortcut(0, ui.KeyL, toggleLong)
 	canvas := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center),
 		s.PaddingTop(20), s.Cursor(s.CursorCrosshair))
 	canvas.Draw(func(p *ui.Painter, area ui.Rect) {
@@ -105,8 +125,12 @@ func (picker *screenshotPicker) selectionView(snapshot *image.RGBA, bitmap *ui.B
 		case ui.PointerRelease:
 			if dragging && event.Button == 0 {
 				dragging = false
-				if crop := selectionPixels(start, point, area, snapshot.Bounds()); !crop.Empty() {
-					finish(crop)
+				if crop := selectionPixels(start, point, area, pixels); !crop.Empty() {
+					if long.Peek() && (crop.Dx() < 16 || crop.Dy() < 48) {
+						canvas.Repaint()
+						return
+					}
+					finish(crop, long.Peek())
 					return
 				}
 			}
@@ -115,8 +139,20 @@ func (picker *screenshotPicker) selectionView(snapshot *image.RGBA, bitmap *ui.B
 		}
 		canvas.Repaint()
 	}).Children(func() {
-		ui.Text("拖动框选  ·  Enter 截当前屏幕  ·  Esc 取消").
-			Style(s.Padding(8, 14), s.Radius(12), s.Background(shellColor), s.TextColor(textColor))
+		ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Padding(6, 10), s.Radius(12), s.Background(shellColor)).Children(func() {
+			ui.Text(func() string {
+				if long.Get() {
+					return "拖动框选可滚动的内容  ·  Esc 取消"
+				}
+				return "拖动框选  ·  Enter 截当前屏幕  ·  Esc 取消"
+			}).Style(s.TextColor(textColor))
+			ui.Button(func() string {
+				if long.Get() {
+					return "切回普通截图"
+				}
+				return "长截图"
+			}).Style(buttonBase).OnClick(toggleLong)
+		})
 	})
 }
 
