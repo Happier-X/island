@@ -14,10 +14,10 @@ import (
 )
 
 type screenshotPicker struct {
-	window     *mygo.Window
-	finishLong func()
-	stopGIF    func()
-	trayStatus func(captureAction)
+	window        *mygo.Window
+	finishLong    func()
+	stopRecording func()
+	trayStatus    func(captureAction)
 }
 
 type captureAction uint8
@@ -31,11 +31,12 @@ const (
 	gifCapture
 	ocrCapture
 	quickSaveCapture
+	mp4Capture
 )
 
 func (picker *screenshotPicker) open(island *mygo.Window) error {
-	if picker.stopGIF != nil {
-		picker.stopGIF()
+	if picker.stopRecording != nil {
+		picker.stopRecording()
 		return nil
 	}
 	if picker.window != nil {
@@ -82,6 +83,8 @@ func (picker *screenshotPicker) open(island *mygo.Window) error {
 			picker.openLongCapture(display, snapshot, crop, restore)
 		case gifCapture:
 			picker.recordGIF(island, display, crop, restore)
+		case mp4Capture:
+			picker.recordMP4(island, display, crop, restore)
 		case editCapture:
 			showScreenshot(img)
 		default:
@@ -98,7 +101,7 @@ func (picker *screenshotPicker) open(island *mygo.Window) error {
 	})
 	picker.window.OnClosed(func() {
 		picker.window = nil
-		if action != longCapture && action != gifCapture {
+		if action != longCapture && action != gifCapture && action != mp4Capture {
 			restore()
 		}
 	})
@@ -197,9 +200,13 @@ func (picker *screenshotPicker) selectionView(snapshot *image.RGBA, targets capt
 			status.Set("请扩大选区后再开始长截图")
 			return
 		}
+		if action == mp4Capture && (crop.Dx() < 16 || crop.Dy() < 16) {
+			status.Set("请扩大选区后再录制 MP4")
+			return
+		}
 		var edited image.Image
 		if annotations != nil && annotations.doc.applied > 0 {
-			if action == longCapture || action == gifCapture {
+			if action == longCapture || action == gifCapture || action == mp4Capture {
 				status.Set("长截图与录制需要重新框选")
 				return
 			}
@@ -260,6 +267,7 @@ func (picker *screenshotPicker) selectionView(snapshot *image.RGBA, targets capt
 	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyZ, stepMarkup(1))
 	ui.Shortcut(0, ui.KeyL, func() { perform(longCapture) })
 	ui.Shortcut(0, ui.KeyR, func() { perform(gifCapture) })
+	ui.Shortcut(ui.Ctrl, ui.KeyR, func() { perform(mp4Capture) })
 	canvas = ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center),
 		s.PaddingTop(20), s.Cursor(s.CursorCrosshair))
 	canvas.Draw(func(p *ui.Painter, area ui.Rect) {
@@ -438,7 +446,10 @@ func (picker *screenshotPicker) selectionView(snapshot *image.RGBA, targets capt
 					}, func() {
 						ui.Button("标注").Style(buttonBase).OnClick(startMarkup)
 						ui.Button("长截图").Style(buttonBase).OnClick(func() { perform(longCapture) })
-						ui.Button("GIF").Style(buttonBase).OnClick(func() { perform(gifCapture) })
+						ui.Button("录制").Style(buttonBase).Menu(func(menu *ui.Menu) {
+							menu.Item("录制 GIF").OnClick(func() { perform(gifCapture) })
+							menu.Item("录制 MP4").OnClick(func() { perform(mp4Capture) })
+						})
 					})
 					ui.Button("关闭").Style(buttonBase).OnClick(func() { picker.window.Close() })
 				})

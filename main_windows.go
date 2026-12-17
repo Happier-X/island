@@ -112,12 +112,14 @@ func main() {
 				switch action {
 				case gifCapture:
 					label, tip = "停止 GIF 录制", appName+" · 正在录制 GIF"
+				case mp4Capture:
+					label, tip = "停止 MP4 录制", appName+" · 正在录制 MP4"
 				case longCapture:
 					label, tip = "完成长截图", appName+" · 正在采集长截图"
 				}
 				screenshotItem.SetLabel(label)
 				tray.SetToolTip(tip)
-				if err := tray.SetIcon(trayIcon(action == gifCapture), false); err != nil {
+				if err := tray.SetIcon(trayIcon(action == gifCapture || action == mp4Capture), false); err != nil {
 					log.Print(err)
 				}
 			}

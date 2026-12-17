@@ -23,7 +23,7 @@ var gifPalette = makeGIFPalette()
 
 func (picker *screenshotPicker) recordGIF(parent *mygo.Window, display mygo.Display, crop image.Rectangle, restore func()) {
 	ctx, stop := context.WithTimeout(context.Background(), gifDuration)
-	picker.stopGIF = stop
+	picker.stopRecording = stop
 	if picker.trayStatus != nil {
 		picker.trayStatus(gifCapture)
 	}
@@ -34,7 +34,7 @@ func (picker *screenshotPicker) recordGIF(parent *mygo.Window, display mygo.Disp
 			return captureMonitorRegion(uintptr(display.ID), &crop)
 		})
 		mygo.RunOnMain(func() {
-			picker.stopGIF = nil
+			picker.stopRecording = nil
 			if picker.trayStatus != nil {
 				picker.trayStatus(copyCapture)
 			}
