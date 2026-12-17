@@ -57,7 +57,7 @@ func applySettings(path string, next appSettings, history historyStore, recordHi
 	return nil
 }
 
-func settingsOpener(bindings *shortcutBindings, setDoubleCtrl func(bool) error) func() error {
+func settingsOpener(bindings *shortcutBindings, setDoubleCtrl func(bool) error, checkUpdate, updateSettingsChanged func()) func() error {
 	var window *mygo.Window
 	var resume func()
 	return func() error {
@@ -94,6 +94,7 @@ func settingsOpener(bindings *shortcutBindings, setDoubleCtrl func(bool) error) 
 				saveFormat := ui.NewSignal(localSettings.SaveFormat)
 				recordHistory := ui.NewSignal(recording)
 				doubleCtrlLauncher := ui.NewSignal(localSettings.DoubleCtrlLauncher)
+				autoUpdate := ui.NewSignal(localSettings.AutoUpdate)
 				status := ui.NewSignal("")
 				suspend := func(on bool) {
 					if on && resume == nil {
@@ -118,6 +119,7 @@ func settingsOpener(bindings *shortcutBindings, setDoubleCtrl func(bool) error) 
 						PinOpacity: pinOpacity.Peek(),
 						AutoSave:   autoSave.Peek(), SaveFolder: saveFolder.Peek(), SaveFormat: saveFormat.Peek(),
 						DoubleCtrlLauncher: doubleCtrlLauncher.Peek(),
+						AutoUpdate:         autoUpdate.Peek(),
 					}
 					for i, key := range shortcuts {
 						next.Shortcuts[i] = key.Peek().Accelerator()
@@ -127,6 +129,7 @@ func settingsOpener(bindings *shortcutBindings, setDoubleCtrl func(bool) error) 
 						return
 					}
 					status.Set("设置已保存")
+					updateSettingsChanged()
 				}
 				defaults := func() {
 					value := defaultSettings()
@@ -143,6 +146,7 @@ func settingsOpener(bindings *shortcutBindings, setDoubleCtrl func(bool) error) 
 					saveFormat.Set(value.SaveFormat)
 					recordHistory.Set(true)
 					doubleCtrlLauncher.Set(value.DoubleCtrlLauncher)
+					autoUpdate.Set(value.AutoUpdate)
 					status.Set("已填入默认值，点击保存后应用")
 				}
 				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16), s.Gap(12), s.Background(shellColor)).
@@ -197,6 +201,9 @@ func settingsOpener(bindings *shortcutBindings, setDoubleCtrl func(bool) error) 
 							})
 							settingsHeading("通用")
 							ui.Switch(recordHistory, "在本机保存截图历史").Style(s.TextColor(textColor))
+							settingsHeading("应用更新")
+							ui.Switch(autoUpdate, "自动下载并在空闲时安装更新").Style(s.TextColor(textColor))
+							ui.Button("检查更新").Style(buttonBase).OnClick(checkUpdate)
 						})
 						ui.Text(status).Style(s.TextColor(mutedColor), s.FontSize(12))
 						ui.Row().Style(s.Gap(8)).Children(func() {

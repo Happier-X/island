@@ -31,6 +31,9 @@ func islandBounds(expanded bool) mygo.Rectangle {
 }
 
 func main() {
+	if runUpdateHelper() {
+		return
+	}
 	appName := "浮岛"
 	if buildMode == "development" {
 		appName = "浮岛（开发版）"
@@ -77,7 +80,8 @@ func main() {
 				func() { runTool(openScreenshotHistory) }, func() { runTool(reopenLastPin) }, openLauncher,
 			},
 		}
-		openSettings := settingsOpener(bindings, setDoubleCtrl)
+		var updater *appUpdater
+		openSettings := settingsOpener(bindings, setDoubleCtrl, func() { updater.open() }, func() { updater.settingChanged() })
 		bounds := islandBounds(false)
 		window = mygo.NewWindow(mygo.WindowOptions{
 			Title: appName, Position: &mygo.Point{X: bounds.X, Y: bounds.Y},
@@ -94,6 +98,10 @@ func main() {
 		window.OnBlur(func() { collapse() })
 		window.OnHide(func() { collapse() })
 		window.OnClosed(func() { mygo.App.Quit() })
+		updater = startAppUpdater(window, func() bool {
+			return expanded || focusTimerRunning || picker.window != nil || picker.finishLong != nil ||
+				picker.stopRecording != nil || len(mygo.Windows()) > 1
+		})
 		screenshotItem := &mygo.MenuItem{Label: "截图", Click: func(*mygo.MenuItem, *mygo.Window) { runTool(screenshot) }}
 		tray, err := mygo.NewTray(mygo.TrayOptions{
 			Icon: trayIcon(false), ToolTip: appName,
@@ -107,6 +115,7 @@ func main() {
 				{Label: "截图历史", Click: func(*mygo.MenuItem, *mygo.Window) { runTool(openScreenshotHistory) }},
 				{Label: "应用启动器", Click: func(*mygo.MenuItem, *mygo.Window) { openLauncher() }},
 				{Label: "设置", Click: func(*mygo.MenuItem, *mygo.Window) { runTool(openSettings) }},
+				{Label: "检查更新", Click: func(*mygo.MenuItem, *mygo.Window) { updater.open() }},
 				{Label: "退出", Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
 			}),
 		})

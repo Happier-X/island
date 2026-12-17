@@ -30,8 +30,8 @@
 适用于 Windows，构建需要 Go 1.27.3 或更新版本。在项目目录中打开 PowerShell。
 
 ```powershell
-go build -tags mygo_nowebview -ldflags "-H windowsgui" -o .\dist\Island.exe .
-& .\dist\Island.exe
+.\scripts\build-release.ps1 -Version v0.3.1
+& .\dist\release-v0.3.1\Island.exe
 ```
 
 初次验收时，可以观察悬浮条是否在屏幕顶部置顶，测试展开和收起、计时暂停和继续、托盘隐藏与快捷键恢复。
@@ -59,3 +59,13 @@ go build -tags mygo_nowebview -ldflags "-H windowsgui" -o .\dist\Island.exe .
 ```
 
 如果 Go 未加入 PATH，可以传入 `-Go` 并指定 `go.exe` 的路径。
+
+## 应用内更新
+
+正式发布包启动后异步检查 GitHub Releases，每 6 小时复查。默认开启自动更新，后台下载后在 Windows 会话空闲至少 3 分钟、且浮岛没有展开面板、专注任务或其他窗口时安装，也可在主动退出时安装。关闭自动更新后，新版本会显示版本号、文件大小和发布说明，由用户确认下载并选择「安装并重启」。也可从设置或托盘手动进入更新页。
+
+镜像只用于下载，版本信息、大小和 SHA-256 可信来源为 GitHub 官方 API。内置 `gh-proxy.com` 和 `gh-proxy.org`，探活失败时回到 GitHub 官方源。可通过环境变量 `ISLAND_UPDATE_MIRRORS` 配置逗号分隔的 HTTPS 镜像前缀；空值表示直连。断电或中断留下的部分文件在支持 HTTP Range 的来源继续下载。下载与安装日志放在各版本配置目录下的 `update` 文件夹。
+
+Windows 正式包以稍后退出的辅助进程替换同目录里的便携 `Island.exe`。目录需可写，安装失败时尝试恢复旧版本。未来发布的 macOS 包可使用 `Island-darwin-<arch>.app.zip`（根目录 `Island.app`），Linux 可使用 `Island-linux-<arch>.AppImage`。当前浮岛主程序仅提供 Windows 发布，其他平台仅包含更新服务与安装执行器。
+
+应用内更新需要发布时注入版本号。没有内置更新器的旧版本需要先手动替换一次，开发版继续使用本地更新脚本。

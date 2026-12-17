@@ -11,6 +11,8 @@ import (
 
 const collapseDelay = 500 * time.Millisecond
 
+var focusTimerRunning bool
+
 var (
 	shellColor = s.Hex("#000000")
 	edgeColor  = s.Hex("#323235")
@@ -66,9 +68,13 @@ func islandView(window func() *mygo.Window, screenshot func() error, settings, l
 	power := ui.NewSignal(powerLabel())
 	timer := ui.NewSignal(focusTimer{minutes: 25, remaining: 25 * time.Minute})
 	left := ui.NewMemo(func() time.Duration { return timer.Get().left(now.Get()) })
+	setTimer := func(value focusTimer) {
+		timer.Set(value)
+		focusTimerRunning = !value.deadline.IsZero()
+	}
 
 	reset := func(minutes int) {
-		timer.Set(focusTimer{minutes: minutes, remaining: time.Duration(minutes) * time.Minute})
+		setTimer(focusTimer{minutes: minutes, remaining: time.Duration(minutes) * time.Minute})
 	}
 	toggle := func() {
 		current := timer.Peek()
@@ -86,7 +92,7 @@ func islandView(window func() *mygo.Window, screenshot func() error, settings, l
 			current.deadline = at.Round(0).Add(current.remaining)
 		}
 		now.Set(at)
-		timer.Set(current)
+		setTimer(current)
 	}
 	var cancelCollapse func()
 	cancelPendingCollapse := func() {
@@ -116,7 +122,7 @@ func islandView(window func() *mygo.Window, screenshot func() error, settings, l
 			current.remaining = 0
 			current.deadline = time.Time{}
 			current.finished = true
-			timer.Set(current)
+			setTimer(current)
 		}
 		if !at.Before(nextPower) {
 			power.Set(powerLabel())
