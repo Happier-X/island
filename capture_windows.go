@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"image/png"
 	"log"
 	"os"
 	"strings"
@@ -51,17 +53,17 @@ func pinClipboard() error {
 }
 
 func showCapture(data []byte, content string, pinned bool) error {
-	var bitmap *ui.Bitmap
+	var document *markupDocument
 	width, height := 360, 240
 	if len(data) > 0 {
-		var err error
-		bitmap, err = ui.DecodeBitmap(data)
+		original, err := png.Decode(bytes.NewReader(data))
 		if err != nil {
 			return fmt.Errorf("无法读取图片：%w", err)
 		}
-		w, h := bitmap.Size()
+		document = newMarkupDocument(original)
+		w, h := original.Bounds().Dx(), original.Bounds().Dy()
 		scale := min(1, 640/float64(w), 450/float64(h))
-		width, height = max(280, int(float64(w)*scale)+12), max(104, int(float64(h)*scale)+52)
+		width, height = max(550, int(float64(w)*scale)+12), max(330, int(float64(h)*scale)+145)
 	}
 
 	cursor := mygo.Screen.CursorScreenPoint()
@@ -76,15 +78,34 @@ func showCapture(data []byte, content string, pinned bool) error {
 	if pinned {
 		title = "浮岛贴图"
 	}
+	minWidth, minHeight := 280, 100
+	if document != nil {
+		minWidth, minHeight = min(550, width), min(230, height)
+	}
 	pin = mygo.NewWindow(mygo.WindowOptions{
 		Title: title, Position: &position, Width: width, Height: height,
-		MinWidth: 280, MinHeight: 100, AlwaysOnTop: pinned, Frameless: true,
+		MinWidth: minWidth, MinHeight: minHeight, AlwaysOnTop: pinned, Frameless: true,
 		Content: ui.View(func() {
 			status := ui.NewSignal("")
 			onTop := ui.NewSignal(pinned)
+			export := func() []byte {
+				if document.applied == 0 {
+					return data
+				}
+				edited, err := document.png()
+				if err != nil {
+					log.Print(err)
+					status.Set("无法生成 PNG")
+				}
+				return edited
+			}
 			copyCapture := func() {
-				if bitmap != nil {
-					if err := mygo.Clipboard.WriteImage(data); err != nil {
+				if document != nil {
+					edited := export()
+					if len(edited) == 0 {
+						return
+					}
+					if err := mygo.Clipboard.WriteImage(edited); err != nil {
 						status.Set("复制失败")
 						return
 					}
@@ -102,9 +123,11 @@ func showCapture(data []byte, content string, pinned bool) error {
 						ui.Text("预览").Style(s.Padding(5), s.TextColor(mutedColor), s.FontSize(12))
 					})
 					ui.Button("复制").Style(buttonBase).OnClick(copyCapture)
-					if bitmap != nil {
+					if document != nil {
 						ui.Button("保存").Style(buttonBase).OnClick(func() {
-							saveClipboardPNG(pin, data, status.Set)
+							if edited := export(); len(edited) > 0 {
+								saveClipboardPNG(pin, edited, status.Set)
+							}
 						})
 					}
 					ui.Button(func() string {
@@ -119,9 +142,8 @@ func showCapture(data []byte, content string, pinned bool) error {
 					})
 					ui.Button("关闭").Style(buttonBase).OnClick(func() { pin.Close() })
 				})
-				if bitmap != nil {
-					ui.Image(bitmap).Fit(ui.Contain).Style(s.Width(s.Fill), s.Grow(1)).
-						Label("截图预览")
+				if document != nil {
+					editorView(document, func() *mygo.Window { return pin }, status)
 				} else {
 					ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.Padding(6)).Children(func() {
 						ui.Text(content).Style(s.TextColor(textColor))
