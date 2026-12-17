@@ -31,20 +31,19 @@ func islandBounds(expanded bool) mygo.Rectangle {
 }
 
 func main() {
-	appName, shortcut, snipShortcut := "浮岛", "CmdOrCtrl+Alt+I", "CmdOrCtrl+Alt+S"
-	pinShortcut := "CmdOrCtrl+Alt+T"
-	historyShortcut := "CmdOrCtrl+Alt+H"
-	reopenPinShortcut := "CmdOrCtrl+Alt+R"
+	appName := "浮岛"
 	if buildMode == "development" {
-		appName, shortcut = "浮岛（开发版）", "CmdOrCtrl+Alt+Shift+I"
-		snipShortcut = "CmdOrCtrl+Alt+Shift+S"
-		pinShortcut = "CmdOrCtrl+Alt+Shift+T"
-		historyShortcut = "CmdOrCtrl+Alt+Shift+H"
-		reopenPinShortcut = "CmdOrCtrl+Alt+Shift+R"
+		appName = "浮岛（开发版）"
 	}
 	mygo.App.SetName(appName)
 	if !mygo.App.RequestSingleInstanceLock() {
 		return
+	}
+	if path, err := settingsPath(); err == nil {
+		localSettings, err = readSettings(path)
+		if err != nil {
+			log.Print(err)
+		}
 	}
 
 	var window *mygo.Window
@@ -60,20 +59,6 @@ func main() {
 	}
 	mygo.App.OnSecondInstance(func([]string, string) { show() })
 	mygo.App.WhenReady(func() {
-		bounds := islandBounds(false)
-		window = mygo.NewWindow(mygo.WindowOptions{
-			Title: appName, Position: &mygo.Point{X: bounds.X, Y: bounds.Y},
-			Width: bounds.Width, Height: bounds.Height,
-			Frameless: true, Transparent: true, AlwaysOnTop: true, SkipTaskbar: true,
-			DisableResize: true, DisableShadow: true,
-			Content: ui.View(func() {
-				islandView(func() *mygo.Window { return window }, screenshot, func(open bool) {
-					expanded = open
-					window.SetBounds(islandBounds(expanded))
-				})
-			}),
-		})
-		window.OnClosed(func() { mygo.App.Quit() })
 		runTool := func(action func() error) {
 			if err := action(); err != nil {
 				log.Print(err)
@@ -82,6 +67,28 @@ func main() {
 				})
 			}
 		}
+		bindings := &shortcutBindings{
+			register: mygo.GlobalShortcut.Register, unregister: mygo.GlobalShortcut.Unregister,
+			actions: [shortcutCount]func(){
+				show, func() { runTool(screenshot) }, func() { runTool(pinClipboard) },
+				func() { runTool(openScreenshotHistory) }, func() { runTool(reopenLastPin) },
+			},
+		}
+		openSettings := settingsOpener(bindings)
+		bounds := islandBounds(false)
+		window = mygo.NewWindow(mygo.WindowOptions{
+			Title: appName, Position: &mygo.Point{X: bounds.X, Y: bounds.Y},
+			Width: bounds.Width, Height: bounds.Height,
+			Frameless: true, Transparent: true, AlwaysOnTop: true, SkipTaskbar: true,
+			DisableResize: true, DisableShadow: true,
+			Content: ui.View(func() {
+				islandView(func() *mygo.Window { return window }, screenshot, func() { runTool(openSettings) }, func(open bool) {
+					expanded = open
+					window.SetBounds(islandBounds(expanded))
+				})
+			}),
+		})
+		window.OnClosed(func() { mygo.App.Quit() })
 		screenshotItem := &mygo.MenuItem{Label: "截图", Click: func(*mygo.MenuItem, *mygo.Window) { runTool(screenshot) }}
 		tray, err := mygo.NewTray(mygo.TrayOptions{
 			Icon: trayIcon(false), ToolTip: appName,
@@ -93,6 +100,7 @@ func main() {
 				{Label: "恢复上次关闭的贴图", Click: func(*mygo.MenuItem, *mygo.Window) { runTool(reopenLastPin) }},
 				{Label: "解除贴图鼠标穿透", Click: func(*mygo.MenuItem, *mygo.Window) { unlockPins() }},
 				{Label: "截图历史", Click: func(*mygo.MenuItem, *mygo.Window) { runTool(openScreenshotHistory) }},
+				{Label: "设置", Click: func(*mygo.MenuItem, *mygo.Window) { runTool(openSettings) }},
 				{Label: "退出", Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
 			}),
 		})
@@ -114,19 +122,7 @@ func main() {
 				}
 			}
 		}
-		if err := mygo.GlobalShortcut.Register(shortcut, show); err != nil {
-			log.Print(err)
-		}
-		if err := mygo.GlobalShortcut.Register(snipShortcut, func() { runTool(screenshot) }); err != nil {
-			log.Print(err)
-		}
-		if err := mygo.GlobalShortcut.Register(pinShortcut, func() { runTool(pinClipboard) }); err != nil {
-			log.Print(err)
-		}
-		if err := mygo.GlobalShortcut.Register(historyShortcut, func() { runTool(openScreenshotHistory) }); err != nil {
-			log.Print(err)
-		}
-		if err := mygo.GlobalShortcut.Register(reopenPinShortcut, func() { runTool(reopenLastPin) }); err != nil {
+		if err := bindings.bind(localSettings.Shortcuts); err != nil {
 			log.Print(err)
 		}
 	})

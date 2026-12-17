@@ -74,7 +74,7 @@ func showPin(state pinSnapshot) error {
 	initial = fitPinBounds(initial, work)
 	opacity := state.opacity
 	if opacity == 0 {
-		opacity = 1
+		opacity = localSettings.PinOpacity
 	}
 	var window *mygo.Window
 	window = mygo.NewWindow(mygo.WindowOptions{

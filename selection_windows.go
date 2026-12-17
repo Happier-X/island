@@ -161,8 +161,8 @@ func (picker *screenshotPicker) selectionView(snapshot *image.RGBA, targets capt
 	var canvas ui.Element
 	cursor := ui.NewSignal(initial)
 	pointerKnown := ui.NewSignal(false)
-	autoWindow := ui.NewSignal(true)
-	showMagnifier := ui.NewSignal(true)
+	autoWindow := ui.NewSignal(localSettings.WindowSnap)
+	showMagnifier := ui.NewSignal(localSettings.Magnifier)
 	targetDepth := 0
 	editing := ui.NewSignal(false)
 	tool := ui.NewSignal(penTool)

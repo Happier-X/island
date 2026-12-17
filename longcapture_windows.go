@@ -30,10 +30,12 @@ func (picker *screenshotPicker) openLongCapture(display mygo.Display, snapshot *
 		Width: width, Height: height, AlwaysOnTop: true, Frameless: true, SkipTaskbar: true,
 		DisableResize: true, Hidden: true,
 		Content: ui.View(func() {
-			automatic := ui.NewSignal(fits)
+			automatic := ui.NewSignal(fits && localSettings.AutoStitch)
 			status := ui.NewSignal("向下滚动，浮岛会自动拼接")
 			if !fits {
 				status.Set("开启自动采集后工具栏会隐藏，再按截图快捷键完成")
+			} else if !localSettings.AutoStitch {
+				status.Set("向下滚动后手动加入，或开启自动采集")
 			}
 			captureNext = func(manual bool) {
 				if !manual && !automatic.Peek() {

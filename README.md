@@ -37,6 +37,8 @@ go build -tags mygo_nowebview -ldflags "-H windowsgui" -o .\dist\Island.exe .
 
 ## 正式安装和本地开发
 
+从展开面板或托盘打开「设置」。可以修改或清除五组全局快捷键、设置窗口预选与放大镜、切换长截图的默认采集方式、调整新贴图透明度和管理本机历史记录开关。点「保存设置」应用，开发版与正式版分别保存。
+
 日常使用时，从 [GitHub Releases](https://github.com/Happier-X/island/releases) 下载 `Island.exe`，放进 `%LOCALAPPDATA%\Programs\Island`，再为它创建开始菜单快捷方式。更新时先通过托盘退出正式版，再换成新下载的文件。
 
 开发时，在源码目录运行更新脚本。脚本先构建，成功后关闭旧开发版、替换程序并启动新版。新版在屏幕底部显示，有独立的托盘图标和实例标识，按 Ctrl+Alt+Shift+I 可呼出。正式版继续使用 Ctrl+Alt+I。

@@ -1,0 +1,168 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+
+	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+func applySettings(path string, next appSettings, history historyStore, recordHistory bool, bindings *shortcutBindings) error {
+	if err := next.validate(); err != nil {
+		return err
+	}
+	recorded, err := history.enabled()
+	if err != nil {
+		return err
+	}
+	priorKeys := bindings.active
+	changedKeys := next.Shortcuts != localSettings.Shortcuts
+	if changedKeys {
+		if err := bindings.replace(next.Shortcuts); err != nil {
+			return err
+		}
+	}
+	rollbackKeys := func(err error) error {
+		if changedKeys {
+			return errors.Join(err, bindings.replace(priorKeys))
+		}
+		return err
+	}
+	if recordHistory != recorded {
+		if err := history.setEnabled(recordHistory); err != nil {
+			return rollbackKeys(err)
+		}
+	}
+	if err := writeSettings(path, next); err != nil {
+		if recordHistory != recorded {
+			err = errors.Join(err, history.setEnabled(recorded))
+		}
+		return rollbackKeys(err)
+	}
+	localSettings = next
+	return nil
+}
+
+func settingsOpener(bindings *shortcutBindings) func() error {
+	var window *mygo.Window
+	var resume func()
+	return func() error {
+		if window != nil {
+			window.Focus()
+			return nil
+		}
+		path, err := settingsPath()
+		if err != nil {
+			return err
+		}
+		history, err := newHistoryStore()
+		if err != nil {
+			return err
+		}
+		recording, err := history.enabled()
+		if err != nil {
+			return err
+		}
+		window = mygo.NewWindow(mygo.WindowOptions{
+			Title: "浮岛设置", Width: 626, Height: 590, MinWidth: 480, MinHeight: 400,
+			Content: ui.View(func() {
+				var shortcuts [shortcutCount]*ui.Signal[ui.KeyShortcut]
+				for i, raw := range localSettings.Shortcuts {
+					key, _ := ui.ParseKeyShortcut(raw)
+					shortcuts[i] = ui.NewSignal(key)
+				}
+				magnifier := ui.NewSignal(localSettings.Magnifier)
+				windowSnap := ui.NewSignal(localSettings.WindowSnap)
+				autoStitch := ui.NewSignal(localSettings.AutoStitch)
+				pinOpacity := ui.NewSignal(localSettings.PinOpacity)
+				recordHistory := ui.NewSignal(recording)
+				status := ui.NewSignal("")
+				suspend := func(on bool) {
+					if on && resume == nil {
+						keys := bindings.unbind()
+						resume = func() {
+							if err := bindings.bind(keys); err != nil {
+								status.Set(err.Error())
+							}
+							resume = nil
+						}
+					} else if !on && resume != nil {
+						resume()
+					}
+				}
+				save := func() {
+					suspend(false)
+					next := appSettings{
+						Magnifier: magnifier.Peek(), WindowSnap: windowSnap.Peek(), AutoStitch: autoStitch.Peek(),
+						PinOpacity: pinOpacity.Peek(),
+					}
+					for i, key := range shortcuts {
+						next.Shortcuts[i] = key.Peek().Accelerator()
+					}
+					if err := applySettings(path, next, history, recordHistory.Peek(), bindings); err != nil {
+						status.Set(err.Error())
+						return
+					}
+					status.Set("设置已保存")
+				}
+				defaults := func() {
+					value := defaultSettings()
+					for i, raw := range value.Shortcuts {
+						key, _ := ui.ParseKeyShortcut(raw)
+						shortcuts[i].Set(key)
+					}
+					magnifier.Set(value.Magnifier)
+					windowSnap.Set(value.WindowSnap)
+					autoStitch.Set(value.AutoStitch)
+					pinOpacity.Set(value.PinOpacity)
+					recordHistory.Set(true)
+					status.Set("已填入默认值，点击保存后应用")
+				}
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16), s.Gap(12), s.Background(shellColor)).
+					Children(func() {
+						ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.Gap(12)).Children(func() {
+							settingsHeading("全局快捷键")
+							for i, label := range shortcutLabels {
+								ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
+									ui.Text(label).Style(s.Grow(1), s.TextColor(textColor))
+									ui.ShortcutRecorder(shortcuts[i]).Label(label).Placeholder("未设置").
+										OnRecording(suspend).Style(s.Width(186))
+								})
+							}
+							settingsHeading("截图与贴图")
+							ui.Switch(windowSnap, "截图时预选窗口").Style(s.TextColor(textColor))
+							ui.Switch(magnifier, "截图时显示放大镜").Style(s.TextColor(textColor))
+							ui.Switch(autoStitch, "长截图默认自动采集").Style(s.TextColor(textColor))
+							ui.Row().Style(s.Align(s.Center), s.Gap(10)).Children(func() {
+								ui.Text(func() string { return fmt.Sprintf("新贴图透明度 %.0f%%", pinOpacity.Get()*100) }).
+									Style(s.TextColor(textColor))
+								ui.Slider(pinOpacity, 0.3, 1).Label("新贴图透明度").Style(s.Width(170))
+							})
+							settingsHeading("通用")
+							ui.Switch(recordHistory, "在本机保存截图历史").Style(s.TextColor(textColor))
+						})
+						ui.Text(status).Style(s.TextColor(mutedColor), s.FontSize(12))
+						ui.Row().Style(s.Gap(8)).Children(func() {
+							ui.Button("恢复默认值").Style(buttonBase).OnClick(defaults)
+							ui.Box().Style(s.Grow(1))
+							ui.Button("关闭").Style(buttonBase).OnClick(func() { window.Close() })
+							ui.Button("保存设置").Style(buttonBase, s.Background(accent), s.TextColor(shellColor)).OnClick(save)
+						})
+					})
+			}),
+		})
+		window.OnClosed(func() {
+			if resume != nil {
+				resume()
+			}
+			window = nil
+		})
+		return nil
+	}
+}
+
+func settingsHeading(title string) {
+	ui.Text(title).Style(s.TextColor(accent), s.FontSize(15), s.FontWeight(s.Bold))
+}
