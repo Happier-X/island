@@ -56,6 +56,9 @@ func pinClipboard() error {
 }
 
 func showCapture(data []byte, content string, pinned, trackHistory bool) error {
+	if pinned {
+		return showPin(pinSnapshot{data: data, text: content, history: trackHistory})
+	}
 	var document *markupDocument
 	width, height := 360, 240
 	if len(data) > 0 {
@@ -77,20 +80,15 @@ func showCapture(data []byte, content string, pinned, trackHistory bool) error {
 		Y: clamp(cursor.Y+12, area.Y, area.Y+area.Height-height),
 	}
 	var pin *mygo.Window
-	title := "浮岛截图预览"
-	if pinned {
-		title = "浮岛贴图"
-	}
 	minWidth, minHeight := 280, 100
 	if document != nil {
 		minWidth, minHeight = min(550, width), min(230, height)
 	}
 	pin = mygo.NewWindow(mygo.WindowOptions{
-		Title: title, Position: &position, Width: width, Height: height,
-		MinWidth: minWidth, MinHeight: minHeight, AlwaysOnTop: pinned, Frameless: true,
+		Title: "浮岛截图预览", Position: &position, Width: width, Height: height,
+		MinWidth: minWidth, MinHeight: minHeight, Frameless: true,
 		Content: ui.View(func() {
 			status := ui.NewSignal("")
-			onTop := ui.NewSignal(pinned)
 			export := func() []byte {
 				if document.applied == 0 {
 					return data
@@ -146,15 +144,23 @@ func showCapture(data []byte, content string, pinned, trackHistory bool) error {
 							}
 						})
 					}
-					ui.Button(func() string {
-						if onTop.Get() {
-							return "取消置顶"
+					ui.Button("贴图").Style(buttonBase).OnClick(func() {
+						var edited []byte
+						if document != nil {
+							edited = export()
+							if len(edited) == 0 {
+								return
+							}
 						}
-						return "贴图"
-					}).Style(buttonBase).OnClick(func() {
-						next := !onTop.Peek()
-						pin.SetAlwaysOnTop(next)
-						onTop.Set(next)
+						if err := showPin(pinSnapshot{data: edited, text: content, history: trackHistory}); err != nil {
+							log.Print(err)
+							status.Set("无法贴图")
+							return
+						}
+						if trackHistory && len(edited) > 0 {
+							recordScreenshot(edited)
+						}
+						pin.Close()
 					})
 					ui.Button("关闭").Style(buttonBase).OnClick(func() { pin.Close() })
 				})

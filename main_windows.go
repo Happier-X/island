@@ -34,11 +34,13 @@ func main() {
 	appName, shortcut, snipShortcut := "浮岛", "CmdOrCtrl+Alt+I", "CmdOrCtrl+Alt+S"
 	pinShortcut := "CmdOrCtrl+Alt+T"
 	historyShortcut := "CmdOrCtrl+Alt+H"
+	reopenPinShortcut := "CmdOrCtrl+Alt+R"
 	if buildMode == "development" {
 		appName, shortcut = "浮岛（开发版）", "CmdOrCtrl+Alt+Shift+I"
 		snipShortcut = "CmdOrCtrl+Alt+Shift+S"
 		pinShortcut = "CmdOrCtrl+Alt+Shift+T"
 		historyShortcut = "CmdOrCtrl+Alt+Shift+H"
+		reopenPinShortcut = "CmdOrCtrl+Alt+Shift+R"
 	}
 	mygo.App.SetName(appName)
 	if !mygo.App.RequestSingleInstanceLock() {
@@ -88,6 +90,8 @@ func main() {
 				{Label: "隐藏浮岛", Click: func(*mygo.MenuItem, *mygo.Window) { window.Hide() }},
 				screenshotItem,
 				{Label: "贴剪贴板", Click: func(*mygo.MenuItem, *mygo.Window) { runTool(pinClipboard) }},
+				{Label: "恢复上次关闭的贴图", Click: func(*mygo.MenuItem, *mygo.Window) { runTool(reopenLastPin) }},
+				{Label: "解除贴图鼠标穿透", Click: func(*mygo.MenuItem, *mygo.Window) { unlockPins() }},
 				{Label: "截图历史", Click: func(*mygo.MenuItem, *mygo.Window) { runTool(openScreenshotHistory) }},
 				{Label: "退出", Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
 			}),
@@ -120,6 +124,9 @@ func main() {
 			log.Print(err)
 		}
 		if err := mygo.GlobalShortcut.Register(historyShortcut, func() { runTool(openScreenshotHistory) }); err != nil {
+			log.Print(err)
+		}
+		if err := mygo.GlobalShortcut.Register(reopenPinShortcut, func() { runTool(reopenLastPin) }); err != nil {
 			log.Print(err)
 		}
 	})
