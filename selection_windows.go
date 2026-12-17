@@ -29,6 +29,7 @@ const (
 	editCapture
 	longCapture
 	gifCapture
+	ocrCapture
 )
 
 func (picker *screenshotPicker) open(island *mygo.Window) error {
@@ -130,6 +131,8 @@ func deliverScreenshot(parent *mygo.Window, img image.Image, action captureActio
 					_, _ = mygo.Dialog.Message(mygo.MessageOptions{Parent: parent, Title: "浮岛截图", Message: message})
 				}
 			})
+		case ocrCapture:
+			showOCR(data.Bytes())
 		}
 	}
 	if err != nil {
@@ -233,6 +236,7 @@ func (picker *screenshotPicker) selectionView(snapshot *image.RGBA, targets capt
 	ui.Shortcut(ui.Ctrl, ui.KeyC, copySelection)
 	ui.Shortcut(ui.Ctrl, ui.KeyT, func() { perform(pinCapture) })
 	ui.Shortcut(ui.Ctrl, ui.KeyS, func() { perform(saveCapture) })
+	ui.Shortcut(ui.Shift, ui.KeyC, func() { perform(ocrCapture) })
 	ui.Shortcut(0, ui.KeyE, startMarkup)
 	ui.Shortcut(ui.Ctrl, ui.KeyZ, stepMarkup(-1))
 	ui.Shortcut(ui.Ctrl, ui.KeyY, stepMarkup(1))
@@ -369,7 +373,7 @@ func (picker *screenshotPicker) selectionView(snapshot *image.RGBA, targets capt
 				Style(s.Padding(8, 14), s.Radius(12), s.Background(shellColor), s.TextColor(textColor))
 		})
 		ui.Show(toolbar.Get, func() {
-			const width = 428
+			const width = 490
 			panelHeight := func() int {
 				if editing.Get() {
 					return 98
@@ -401,7 +405,7 @@ func (picker *screenshotPicker) selectionView(snapshot *image.RGBA, targets capt
 					for _, button := range []struct {
 						label  string
 						action captureAction
-					}{{"复制", copyCapture}, {"贴图", pinCapture}, {"保存", saveCapture}} {
+					}{{"复制", copyCapture}, {"贴图", pinCapture}, {"保存", saveCapture}, {"文字识别", ocrCapture}} {
 						ui.Button(button.label).Style(buttonBase).OnClick(func() { perform(button.action) })
 					}
 					ui.Show(editing.Get, func() {

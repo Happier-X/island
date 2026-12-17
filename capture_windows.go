@@ -129,6 +129,11 @@ func showCapture(data []byte, content string, pinned bool) error {
 								saveClipboardPNG(pin, edited, status.Set)
 							}
 						})
+						ui.Button("文字识别").Style(buttonBase).OnClick(func() {
+							if edited := export(); len(edited) > 0 {
+								showOCR(edited)
+							}
+						})
 					}
 					ui.Button(func() string {
 						if onTop.Get() {
