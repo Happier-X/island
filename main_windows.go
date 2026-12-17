@@ -69,6 +69,7 @@ func main() {
 			}
 		}
 		openLauncher := launcherOpener()
+		setDoubleCtrl := func(enabled bool) error { return doubleCtrl.set(window.NativeHandle(), enabled, openLauncher) }
 		bindings := &shortcutBindings{
 			register: mygo.GlobalShortcut.Register, unregister: mygo.GlobalShortcut.Unregister,
 			actions: [shortcutCount]func(){
@@ -76,7 +77,7 @@ func main() {
 				func() { runTool(openScreenshotHistory) }, func() { runTool(reopenLastPin) }, openLauncher,
 			},
 		}
-		openSettings := settingsOpener(bindings)
+		openSettings := settingsOpener(bindings, setDoubleCtrl)
 		bounds := islandBounds(false)
 		window = mygo.NewWindow(mygo.WindowOptions{
 			Title: appName, Position: &mygo.Point{X: bounds.X, Y: bounds.Y},
@@ -131,6 +132,11 @@ func main() {
 		}
 		if err := bindings.bind(localSettings.Shortcuts); err != nil {
 			log.Print(err)
+		}
+		if localSettings.DoubleCtrlLauncher {
+			if err := setDoubleCtrl(true); err != nil {
+				log.Print(err)
+			}
 		}
 	})
 	if err := mygo.App.Run(); err != nil {

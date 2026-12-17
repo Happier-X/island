@@ -25,6 +25,7 @@ func TestSettingsPersistAndReplace(t *testing.T) {
 	value.Magnifier = false
 	value.PinOpacity = 0.75
 	value.AutoSave = true
+	value.DoubleCtrlLauncher = true
 	value.SaveFolder = t.TempDir()
 	value.SaveFormat = "jpeg"
 	if err := value.validate(); err != nil {

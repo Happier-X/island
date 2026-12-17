@@ -16,14 +16,15 @@ const shortcutCount = 6
 var shortcutLabels = [shortcutCount]string{"显示浮岛", "开始截图", "贴剪贴板", "截图历史", "恢复贴图", "应用启动器"}
 
 type appSettings struct {
-	Shortcuts  [shortcutCount]string `json:"shortcuts"`
-	WindowSnap bool                  `json:"windowSnap"`
-	Magnifier  bool                  `json:"magnifier"`
-	AutoStitch bool                  `json:"autoStitch"`
-	PinOpacity float64               `json:"pinOpacity"`
-	AutoSave   bool                  `json:"autoSave"`
-	SaveFolder string                `json:"saveFolder"`
-	SaveFormat string                `json:"saveFormat"`
+	Shortcuts          [shortcutCount]string `json:"shortcuts"`
+	WindowSnap         bool                  `json:"windowSnap"`
+	Magnifier          bool                  `json:"magnifier"`
+	AutoStitch         bool                  `json:"autoStitch"`
+	PinOpacity         float64               `json:"pinOpacity"`
+	AutoSave           bool                  `json:"autoSave"`
+	SaveFolder         string                `json:"saveFolder"`
+	SaveFormat         string                `json:"saveFormat"`
+	DoubleCtrlLauncher bool                  `json:"doubleCtrlLauncher"`
 }
 
 var localSettings = defaultSettings()

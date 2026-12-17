@@ -9,7 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func applySettings(path string, next appSettings, history historyStore, recordHistory bool, bindings *shortcutBindings) error {
+func applySettings(path string, next appSettings, history historyStore, recordHistory bool, bindings *shortcutBindings, setDoubleCtrl func(bool) error) error {
 	if err := next.validate(); err != nil {
 		return err
 	}
@@ -30,22 +30,34 @@ func applySettings(path string, next appSettings, history historyStore, recordHi
 		}
 		return err
 	}
+	changedDoubleCtrl := next.DoubleCtrlLauncher != localSettings.DoubleCtrlLauncher
+	if changedDoubleCtrl {
+		if err := setDoubleCtrl(next.DoubleCtrlLauncher); err != nil {
+			return rollbackKeys(err)
+		}
+	}
+	rollback := func(err error) error {
+		if changedDoubleCtrl {
+			err = errors.Join(err, setDoubleCtrl(localSettings.DoubleCtrlLauncher))
+		}
+		return rollbackKeys(err)
+	}
 	if recordHistory != recorded {
 		if err := history.setEnabled(recordHistory); err != nil {
-			return rollbackKeys(err)
+			return rollback(err)
 		}
 	}
 	if err := writeSettings(path, next); err != nil {
 		if recordHistory != recorded {
 			err = errors.Join(err, history.setEnabled(recorded))
 		}
-		return rollbackKeys(err)
+		return rollback(err)
 	}
 	localSettings = next
 	return nil
 }
 
-func settingsOpener(bindings *shortcutBindings) func() error {
+func settingsOpener(bindings *shortcutBindings, setDoubleCtrl func(bool) error) func() error {
 	var window *mygo.Window
 	var resume func()
 	return func() error {
@@ -81,11 +93,15 @@ func settingsOpener(bindings *shortcutBindings) func() error {
 				saveFolder := ui.NewSignal(localSettings.SaveFolder)
 				saveFormat := ui.NewSignal(localSettings.SaveFormat)
 				recordHistory := ui.NewSignal(recording)
+				doubleCtrlLauncher := ui.NewSignal(localSettings.DoubleCtrlLauncher)
 				status := ui.NewSignal("")
 				suspend := func(on bool) {
 					if on && resume == nil {
 						keys := bindings.unbind()
+						doubleCtrl.suspended = true
+						doubleCtrl.taps = ctrlTaps{}
 						resume = func() {
+							doubleCtrl.suspended = false
 							if err := bindings.bind(keys); err != nil {
 								status.Set(err.Error())
 							}
@@ -101,11 +117,12 @@ func settingsOpener(bindings *shortcutBindings) func() error {
 						Magnifier: magnifier.Peek(), WindowSnap: windowSnap.Peek(), AutoStitch: autoStitch.Peek(),
 						PinOpacity: pinOpacity.Peek(),
 						AutoSave:   autoSave.Peek(), SaveFolder: saveFolder.Peek(), SaveFormat: saveFormat.Peek(),
+						DoubleCtrlLauncher: doubleCtrlLauncher.Peek(),
 					}
 					for i, key := range shortcuts {
 						next.Shortcuts[i] = key.Peek().Accelerator()
 					}
-					if err := applySettings(path, next, history, recordHistory.Peek(), bindings); err != nil {
+					if err := applySettings(path, next, history, recordHistory.Peek(), bindings, setDoubleCtrl); err != nil {
 						status.Set(err.Error())
 						return
 					}
@@ -125,6 +142,7 @@ func settingsOpener(bindings *shortcutBindings) func() error {
 					saveFolder.Set(value.SaveFolder)
 					saveFormat.Set(value.SaveFormat)
 					recordHistory.Set(true)
+					doubleCtrlLauncher.Set(value.DoubleCtrlLauncher)
 					status.Set("已填入默认值，点击保存后应用")
 				}
 				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16), s.Gap(12), s.Background(shellColor)).
@@ -138,6 +156,7 @@ func settingsOpener(bindings *shortcutBindings) func() error {
 										OnRecording(suspend).Style(s.Width(186))
 								})
 							}
+							ui.Switch(doubleCtrlLauncher, "双击 Ctrl 打开应用启动器").Style(s.TextColor(textColor))
 							settingsHeading("截图与贴图")
 							ui.Switch(windowSnap, "截图时预选窗口").Style(s.TextColor(textColor))
 							ui.Switch(magnifier, "截图时显示放大镜").Style(s.TextColor(textColor))
