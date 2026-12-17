@@ -109,7 +109,10 @@ func showScreenshot(img image.Image) {
 	var data bytes.Buffer
 	err := png.Encode(&data, img)
 	if err == nil {
-		err = showCapture(data.Bytes(), "", false)
+		err = showCapture(data.Bytes(), "", false, true)
+		if err == nil {
+			recordScreenshot(data.Bytes())
+		}
 	}
 	if err != nil {
 		_, _ = mygo.Dialog.Message(mygo.MessageOptions{Title: "浮岛截图", Message: err.Error()})
@@ -123,11 +126,19 @@ func deliverScreenshot(parent *mygo.Window, img image.Image, action captureActio
 		switch action {
 		case copyCapture:
 			err = mygo.Clipboard.WriteImage(data.Bytes())
+			if err == nil {
+				recordScreenshot(data.Bytes())
+			}
 		case pinCapture:
-			err = showCapture(data.Bytes(), "", true)
+			err = showCapture(data.Bytes(), "", true, true)
+			if err == nil {
+				recordScreenshot(data.Bytes())
+			}
 		case saveCapture:
 			saveClipboardPNG(parent, data.Bytes(), func(message string) {
-				if message != "已保存" {
+				if message == "已保存" {
+					recordScreenshot(data.Bytes())
+				} else {
 					_, _ = mygo.Dialog.Message(mygo.MessageOptions{Parent: parent, Title: "浮岛截图", Message: message})
 				}
 			})

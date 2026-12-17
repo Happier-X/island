@@ -34,6 +34,9 @@ func captureToolbar(window func() *mygo.Window, screenshot func() error, status 
 			status.Set("")
 			saveClipboardPNG(window(), mygo.Clipboard.ReadImage(), status.Set)
 		})
+		ui.Button("历史").Style(buttonBase).OnClick(func() {
+			run(openScreenshotHistory, "无法打开截图历史")
+		})
 	})
 	ui.Show(func() bool { return status.Get() != "" }, func() {
 		ui.Text(status).Style(s.TextColor(mutedColor), s.FontSize(12))
@@ -49,10 +52,10 @@ func pinClipboard() error {
 			return errors.New("剪贴板里没有图片或文字")
 		}
 	}
-	return showCapture(data, content, true)
+	return showCapture(data, content, true, false)
 }
 
-func showCapture(data []byte, content string, pinned bool) error {
+func showCapture(data []byte, content string, pinned, trackHistory bool) error {
 	var document *markupDocument
 	width, height := 360, 240
 	if len(data) > 0 {
@@ -109,6 +112,9 @@ func showCapture(data []byte, content string, pinned bool) error {
 						status.Set("复制失败")
 						return
 					}
+					if trackHistory {
+						recordScreenshot(edited)
+					}
 				} else {
 					mygo.Clipboard.WriteText(content)
 				}
@@ -126,7 +132,12 @@ func showCapture(data []byte, content string, pinned bool) error {
 					if document != nil {
 						ui.Button("保存").Style(buttonBase).OnClick(func() {
 							if edited := export(); len(edited) > 0 {
-								saveClipboardPNG(pin, edited, status.Set)
+								saveClipboardPNG(pin, edited, func(message string) {
+									if trackHistory && message == "已保存" {
+										recordScreenshot(edited)
+									}
+									status.Set(message)
+								})
 							}
 						})
 						ui.Button("文字识别").Style(buttonBase).OnClick(func() {
