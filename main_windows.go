@@ -50,6 +50,7 @@ func main() {
 	var picker screenshotPicker
 	screenshot := func() error { return picker.open(window) }
 	var expanded bool
+	collapse := func() {}
 	show := func() {
 		if window != nil {
 			window.SetBounds(islandBounds(expanded))
@@ -82,12 +83,14 @@ func main() {
 			Frameless: true, Transparent: true, AlwaysOnTop: true, SkipTaskbar: true,
 			DisableResize: true, DisableShadow: true,
 			Content: ui.View(func() {
-				islandView(func() *mygo.Window { return window }, screenshot, func() { runTool(openSettings) }, func(open bool) {
+				collapse = islandView(func() *mygo.Window { return window }, screenshot, func() { runTool(openSettings) }, func(open bool) {
 					expanded = open
 					window.SetBounds(islandBounds(expanded))
 				})
 			}),
 		})
+		window.OnBlur(func() { collapse() })
+		window.OnHide(func() { collapse() })
 		window.OnClosed(func() { mygo.App.Quit() })
 		screenshotItem := &mygo.MenuItem{Label: "截图", Click: func(*mygo.MenuItem, *mygo.Window) { runTool(screenshot) }}
 		tray, err := mygo.NewTray(mygo.TrayOptions{

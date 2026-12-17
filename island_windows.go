@@ -9,6 +9,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+const collapseDelay = 500 * time.Millisecond
+
 var (
 	shellColor = s.Hex("#000000")
 	edgeColor  = s.Hex("#323235")
@@ -56,7 +58,7 @@ func countdown(remaining time.Duration) string {
 	return fmt.Sprintf("%02d:%02d", seconds/60, seconds%60)
 }
 
-func islandView(window func() *mygo.Window, screenshot func() error, settings func(), resize func(bool)) {
+func islandView(window func() *mygo.Window, screenshot func() error, settings func(), resize func(bool)) func() {
 	ui.Current().Root().Style(s.Background(s.Transparent))
 	expanded := ui.NewSignal(false)
 	captureStatus := ui.NewSignal("")
@@ -86,10 +88,22 @@ func islandView(window func() *mygo.Window, screenshot func() error, settings fu
 		now.Set(at)
 		timer.Set(current)
 	}
+	var cancelCollapse func()
+	cancelPendingCollapse := func() {
+		if cancelCollapse != nil {
+			cancelCollapse()
+			cancelCollapse = nil
+		}
+	}
 	setExpanded := func(open bool) {
+		cancelPendingCollapse()
+		if expanded.Peek() == open {
+			return
+		}
 		expanded.Set(open)
 		resize(open)
 	}
+	collapse := func() { setExpanded(false) }
 
 	context := ui.Current()
 	nextPower := time.Now().Add(15 * time.Second)
@@ -112,19 +126,23 @@ func islandView(window func() *mygo.Window, screenshot func() error, settings fu
 	}
 	context.After(time.Second, tick)
 
-	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-		ui.Shortcut(0, ui.KeyEscape, func() {
-			if expanded.Peek() {
-				setExpanded(false)
-			}
-		})
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).OnHover(func(inside bool) {
+		cancelPendingCollapse()
+		if !inside && expanded.Peek() {
+			cancelCollapse = context.After(collapseDelay, func() {
+				cancelCollapse = nil
+				collapse()
+			})
+		}
+	}).Children(func() {
+		ui.Shortcut(0, ui.KeyEscape, collapse)
 		ui.Show(expanded.Get, func() {
 			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16, 20), s.Gap(10),
 				s.Background(shellColor), s.Radius(32), s.BorderWidth(1), s.BorderColor(edgeColor), islandEnter).Children(func() {
 				ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 					ui.Text(func() string { return timer.Get().label() }).
 						Style(s.Grow(1), s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(accent))
-					ui.Button("收起").Style(buttonBase).OnClick(func() { setExpanded(false) })
+					ui.Button("收起").Style(buttonBase).OnClick(collapse)
 				})
 				ui.Text(func() string { return countdown(left.Get()) }).
 					Style(s.FontSize(36), s.FontWeight(s.Bold), s.TextColor(textColor))
@@ -196,4 +214,5 @@ func islandView(window func() *mygo.Window, screenshot func() error, settings fu
 			})
 		})
 	})
+	return collapse
 }
