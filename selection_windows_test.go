@@ -19,3 +19,33 @@ func TestSelectionPixels(t *testing.T) {
 		t.Fatalf("click without a drag created a crop: %v", crop)
 	}
 }
+
+func TestSelectionToolbarAndShortcuts(t *testing.T) {
+	picker := &screenshotPicker{}
+	pixels := image.Rect(0, 0, 960, 540)
+	var crop image.Rectangle
+	var action captureAction
+	done := 0
+	tester := ui.NewTester(func() {
+		picker.selectionView(pixels, ui.NewBitmap(image.NewRGBA(pixels)), func(r image.Rectangle, a captureAction) {
+			crop, action = r, a
+			done++
+		})
+	}, 960, 540)
+	tester.Drag(ui.Point{X: 200, Y: 120}, ui.Point{X: 420, Y: 260})
+	if done != 0 {
+		t.Fatal("releasing a drag completed the screenshot before an action was chosen")
+	}
+	tester.Drag(ui.Point{X: 300, Y: 200}, ui.Point{X: 350, Y: 220})
+	tester.Drag(ui.Point{X: 470, Y: 280}, ui.Point{X: 510, Y: 310})
+	if err := tester.Click("贴图"); err != nil {
+		t.Fatal(err)
+	}
+	if want := image.Rect(250, 140, 510, 310); done != 1 || action != pinCapture || crop != want {
+		t.Fatalf("pin action=%v, crop=%v, calls=%d; want %v", action, crop, done, want)
+	}
+	tester.Key(ui.Ctrl, ui.KeyC)
+	if done != 2 || action != copyCapture {
+		t.Fatalf("Ctrl+C action=%v, calls=%d", action, done)
+	}
+}

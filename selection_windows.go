@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/png"
 	"math"
+	"strconv"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -19,10 +20,13 @@ type screenshotPicker struct {
 	gifStatus  func(bool)
 }
 
-type captureMode uint8
+type captureAction uint8
 
 const (
-	stillCapture captureMode = iota
+	copyCapture captureAction = iota
+	pinCapture
+	saveCapture
+	editCapture
 	longCapture
 	gifCapture
 )
@@ -58,17 +62,19 @@ func (picker *screenshotPicker) open(island *mygo.Window) error {
 		return err
 	}
 	bitmap := ui.NewBitmap(snapshot)
-	mode := stillCapture
-	finish := func(crop image.Rectangle, selected captureMode) {
-		mode = selected
+	action := copyCapture
+	finish := func(crop image.Rectangle, selected captureAction) {
+		action = selected
 		picker.window.Close()
-		switch mode {
+		switch action {
 		case longCapture:
 			picker.openLongCapture(display, snapshot, crop, restore)
 		case gifCapture:
 			picker.recordGIF(island, display, crop, restore)
-		default:
+		case editCapture:
 			showScreenshot(snapshot.SubImage(crop))
+		default:
+			deliverScreenshot(island, snapshot.SubImage(crop), action)
 		}
 	}
 	picker.window = mygo.NewWindow(mygo.WindowOptions{
@@ -81,7 +87,7 @@ func (picker *screenshotPicker) open(island *mygo.Window) error {
 	})
 	picker.window.OnClosed(func() {
 		picker.window = nil
-		if mode == stillCapture {
+		if action != longCapture && action != gifCapture {
 			restore()
 		}
 	})
@@ -100,34 +106,75 @@ func showScreenshot(img image.Image) {
 	}
 }
 
-func (picker *screenshotPicker) selectionView(pixels image.Rectangle, bitmap *ui.Bitmap, finish func(image.Rectangle, captureMode)) {
-	var start, end ui.Point
-	dragging := false
-	mode := ui.NewSignal(stillCapture)
-	selectMode := func(next captureMode) func() {
-		return func() {
-			if mode.Peek() == next {
-				mode.Set(stillCapture)
-			} else {
-				mode.Set(next)
-			}
+func deliverScreenshot(parent *mygo.Window, img image.Image, action captureAction) {
+	var data bytes.Buffer
+	err := png.Encode(&data, img)
+	if err == nil {
+		switch action {
+		case copyCapture:
+			err = mygo.Clipboard.WriteImage(data.Bytes())
+		case pinCapture:
+			err = showCapture(data.Bytes(), "", true)
+		case saveCapture:
+			saveClipboardPNG(parent, data.Bytes(), func(message string) {
+				if message != "已保存" {
+					_, _ = mygo.Dialog.Message(mygo.MessageOptions{Parent: parent, Title: "浮岛截图", Message: message})
+				}
+			})
 		}
 	}
+	if err != nil {
+		_, _ = mygo.Dialog.Message(mygo.MessageOptions{Parent: parent, Title: "浮岛截图", Message: err.Error()})
+	}
+}
 
+func (picker *screenshotPicker) selectionView(pixels image.Rectangle, bitmap *ui.Bitmap, finish func(image.Rectangle, captureAction)) {
+	selection := ui.NewSignal(image.Rectangle{})
+	toolbar := ui.NewSignal(false)
+	status := ui.NewSignal("")
+	var gesture selectionGesture
+	var active bool
+	var canvas ui.Element
+	selectedPixels := func() image.Rectangle {
+		r := selection.Peek()
+		return selectionPixels(ui.Point{X: float32(r.Min.X), Y: float32(r.Min.Y)},
+			ui.Point{X: float32(r.Max.X), Y: float32(r.Max.Y)}, canvas.Bounds(), pixels)
+	}
+	perform := func(action captureAction) {
+		crop := selectedPixels()
+		if crop.Empty() || active {
+			return
+		}
+		if action == longCapture && (crop.Dx() < 16 || crop.Dy() < 48) {
+			status.Set("请扩大选区后再开始长截图")
+			return
+		}
+		finish(crop, action)
+	}
+	copySelection := func() { perform(copyCapture) }
 	ui.Shortcut(0, ui.KeyEscape, func() { picker.window.Close() })
-	ui.Shortcut(0, ui.KeyEnter, func() { finish(pixels, stillCapture) })
-	ui.Shortcut(0, ui.KeyL, selectMode(longCapture))
-	ui.Shortcut(0, ui.KeyR, selectMode(gifCapture))
-	canvas := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center),
+	ui.Shortcut(0, ui.KeyEnter, func() {
+		if !active && selection.Peek().Empty() {
+			finish(pixels, copyCapture)
+			return
+		}
+		copySelection()
+	})
+	ui.Shortcut(ui.Ctrl, ui.KeyC, copySelection)
+	ui.Shortcut(ui.Ctrl, ui.KeyT, func() { perform(pinCapture) })
+	ui.Shortcut(ui.Ctrl, ui.KeyS, func() { perform(saveCapture) })
+	ui.Shortcut(0, ui.KeyL, func() { perform(longCapture) })
+	ui.Shortcut(0, ui.KeyR, func() { perform(gifCapture) })
+	canvas = ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center),
 		s.PaddingTop(20), s.Cursor(s.CursorCrosshair))
 	canvas.Draw(func(p *ui.Painter, area ui.Rect) {
 		p.Image(bitmap, area, ui.FillBox)
 		p.Fill(area, s.RGBA(0, 0, 0, 0.45), 0)
-		if !dragging {
+		r := selection.Peek()
+		if r.Empty() {
 			return
 		}
-		x, y := min(start.X, end.X), min(start.Y, end.Y)
-		selected := ui.Rect{X: area.X + x, Y: area.Y + y, W: max(start.X, end.X) - x, H: max(start.Y, end.Y) - y}
+		selected := ui.Rect{X: area.X + float32(r.Min.X), Y: area.Y + float32(r.Min.Y), W: float32(r.Dx()), H: float32(r.Dy())}
 		if selected.W < 1 || selected.H < 1 {
 			return
 		}
@@ -136,58 +183,92 @@ func (picker *screenshotPicker) selectionView(pixels image.Rectangle, bitmap *ui
 		p.Fill(ui.Rect{X: selected.X, Y: selected.Y + selected.H - 1, W: selected.W, H: 1}, accent, 0)
 		p.Fill(ui.Rect{X: selected.X, Y: selected.Y, W: 1, H: selected.H}, accent, 0)
 		p.Fill(ui.Rect{X: selected.X + selected.W - 1, Y: selected.Y, W: 1, H: selected.H}, accent, 0)
-	}).OnPointer(func(event ui.PointerEvent) {
-		area := canvas.Bounds()
-		point := ui.Point{X: min(max(event.X, 0), area.W), Y: min(max(event.Y, 0), area.H)}
-		switch event.Kind {
-		case ui.PointerPress:
-			if event.Button == 0 {
-				start, end, dragging = point, point, true
-			}
-		case ui.PointerMove:
-			if dragging {
-				end = point
-			}
-		case ui.PointerRelease:
-			if dragging && event.Button == 0 {
-				dragging = false
-				if crop := selectionPixels(start, point, area, pixels); !crop.Empty() {
-					if mode.Peek() == longCapture && (crop.Dx() < 16 || crop.Dy() < 48) {
-						canvas.Repaint()
-						return
+		if toolbar.Peek() {
+			for _, x := range []float32{selected.X, selected.X + selected.W/2, selected.X + selected.W} {
+				for _, y := range []float32{selected.Y, selected.Y + selected.H/2, selected.Y + selected.H} {
+					if x != selected.X+selected.W/2 || y != selected.Y+selected.H/2 {
+						p.Fill(ui.Rect{X: x - 3, Y: y - 3, W: 6, H: 6}, accent, 2)
 					}
-					finish(crop, mode.Peek())
-					return
 				}
 			}
+		}
+	}).OnPointer(func(event ui.PointerEvent) {
+		area := canvas.Bounds()
+		limits := image.Rect(0, 0, int(area.W), int(area.H))
+		point := image.Pt(clamp(int(event.X), 0, limits.Max.X), clamp(int(event.Y), 0, limits.Max.Y))
+		switch event.Kind {
+		case ui.PointerPress:
+			if point.In(selection.Peek()) && (event.Button == 2 || event.Button == 0 && event.Clicks >= 2) {
+				if event.Button == 2 {
+					perform(pinCapture)
+				} else {
+					copySelection()
+				}
+				return
+			}
+			if event.Button == 0 {
+				gesture = beginSelection(selection.Peek(), point)
+				active = true
+				toolbar.Set(false)
+				status.Set("")
+				selection.Set(gesture.update(point, limits))
+			}
+		case ui.PointerMove:
+			if active {
+				selection.Set(gesture.update(point, limits))
+			}
+		case ui.PointerRelease:
+			if active && event.Button == 0 {
+				active = false
+				selection.Set(gesture.update(point, limits))
+				toolbar.Set(!selection.Peek().Empty())
+			}
 		case ui.PointerCancel:
-			dragging = false
+			if active {
+				active = false
+				selection.Set(gesture.original)
+				toolbar.Set(!selection.Peek().Empty())
+			}
 		}
 		canvas.Repaint()
 	}).Children(func() {
-		ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Padding(6, 10), s.Radius(12), s.Background(shellColor)).Children(func() {
-			ui.Text(func() string {
-				switch mode.Get() {
-				case longCapture:
-					return "拖动框选可滚动的内容  ·  Esc 取消"
-				case gifCapture:
-					return "拖动框选录制区域  ·  Esc 取消"
-				default:
-					return "拖动框选  ·  Enter 截当前屏幕  ·  Esc 取消"
-				}
-			}).Style(s.TextColor(textColor))
-			ui.Button(func() string {
-				if mode.Get() == longCapture {
-					return "切回普通截图"
-				}
-				return "长截图"
-			}).Style(buttonBase).OnClick(selectMode(longCapture))
-			ui.Button(func() string {
-				if mode.Get() == gifCapture {
-					return "取消录制模式"
-				}
-				return "录制 GIF"
-			}).Style(buttonBase).OnClick(selectMode(gifCapture))
+		ui.Show(func() bool { return selection.Get().Empty() }, func() {
+			ui.Text("拖动框选  ·  Enter 复制当前屏幕  ·  Esc 取消").
+				Style(s.Padding(8, 14), s.Radius(12), s.Background(shellColor), s.TextColor(textColor))
+		})
+		ui.Show(toolbar.Get, func() {
+			const width, height = 428, 62
+			ui.Column().Style(s.Position(s.Absolute), s.Width(width), s.Height(height),
+				s.Left(func() float32 {
+					return float32(clamp(selection.Get().Max.X-width, 0, max(0, int(canvas.Bounds().W)-width)))
+				}), s.Top(func() float32 {
+					r := selection.Get()
+					limit := int(canvas.Bounds().H)
+					if r.Max.Y+height+8 <= limit {
+						return float32(r.Max.Y + 8)
+					}
+					return float32(clamp(r.Min.Y-height-8, 0, max(0, limit-height)))
+				}), s.Padding(6), s.Gap(3), s.Radius(11), s.Background(shellColor),
+				s.BorderColor(edgeColor), s.BorderWidth(1)).Children(func() {
+				ui.Text(func() string {
+					if message := status.Get(); message != "" {
+						return message
+					}
+					selection.Get()
+					crop := selectedPixels()
+					return strconv.Itoa(crop.Dx()) + " × " + strconv.Itoa(crop.Dy())
+				}).Style(s.TextColor(mutedColor), s.FontSize(11))
+				ui.Row().Style(s.Gap(4)).Children(func() {
+					for _, button := range []struct {
+						label  string
+						action captureAction
+					}{{"复制", copyCapture}, {"贴图", pinCapture}, {"保存", saveCapture},
+						{"标注", editCapture}, {"长截图", longCapture}, {"GIF", gifCapture}} {
+						ui.Button(button.label).Style(buttonBase).OnClick(func() { perform(button.action) })
+					}
+					ui.Button("关闭").Style(buttonBase).OnClick(func() { picker.window.Close() })
+				})
+			})
 		})
 	})
 }

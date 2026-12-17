@@ -32,9 +32,11 @@ func islandBounds(expanded bool) mygo.Rectangle {
 
 func main() {
 	appName, shortcut, snipShortcut := "浮岛", "CmdOrCtrl+Alt+I", "CmdOrCtrl+Alt+S"
+	pinShortcut := "CmdOrCtrl+Alt+T"
 	if buildMode == "development" {
 		appName, shortcut = "浮岛（开发版）", "CmdOrCtrl+Alt+Shift+I"
 		snipShortcut = "CmdOrCtrl+Alt+Shift+S"
+		pinShortcut = "CmdOrCtrl+Alt+Shift+T"
 	}
 	mygo.App.SetName(appName)
 	if !mygo.App.RequestSingleInstanceLock() {
@@ -106,6 +108,9 @@ func main() {
 			log.Print(err)
 		}
 		if err := mygo.GlobalShortcut.Register(snipShortcut, func() { runTool(screenshot) }); err != nil {
+			log.Print(err)
+		}
+		if err := mygo.GlobalShortcut.Register(pinShortcut, func() { runTool(pinClipboard) }); err != nil {
 			log.Print(err)
 		}
 	})
