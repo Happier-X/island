@@ -17,7 +17,7 @@ var buildMode = "release"
 func islandBounds(expanded bool) mygo.Rectangle {
 	width, height := 224, 38
 	if expanded {
-		width, height = 374, 272
+		width, height = 374, 328
 	}
 	area := mygo.Screen.PrimaryDisplay().WorkArea
 	y := area.Y + 8
@@ -31,9 +31,10 @@ func islandBounds(expanded bool) mygo.Rectangle {
 }
 
 func main() {
-	appName, shortcut := "浮岛", "CmdOrCtrl+Alt+I"
+	appName, shortcut, snipShortcut := "浮岛", "CmdOrCtrl+Alt+I", "CmdOrCtrl+Alt+S"
 	if buildMode == "development" {
 		appName, shortcut = "浮岛（开发版）", "CmdOrCtrl+Alt+Shift+I"
+		snipShortcut = "CmdOrCtrl+Alt+Shift+S"
 	}
 	mygo.App.SetName(appName)
 	if !mygo.App.RequestSingleInstanceLock() {
@@ -58,24 +59,37 @@ func main() {
 			Frameless: true, Transparent: true, AlwaysOnTop: true, SkipTaskbar: true,
 			DisableResize: true, DisableShadow: true,
 			Content: ui.View(func() {
-				islandView(func(open bool) {
+				islandView(func() *mygo.Window { return window }, func(open bool) {
 					expanded = open
 					window.SetBounds(islandBounds(expanded))
 				})
 			}),
 		})
 		window.OnClosed(func() { mygo.App.Quit() })
+		runTool := func(action func() error) {
+			if err := action(); err != nil {
+				log.Print(err)
+				_, _ = mygo.Dialog.Message(mygo.MessageOptions{
+					Parent: window, Title: appName, Message: err.Error(),
+				})
+			}
+		}
 		if _, err := mygo.NewTray(mygo.TrayOptions{
 			Icon: trayIcon(), ToolTip: appName,
 			Menu: mygo.NewMenu([]*mygo.MenuItem{
 				{Label: "显示浮岛", Click: func(*mygo.MenuItem, *mygo.Window) { show() }},
 				{Label: "隐藏浮岛", Click: func(*mygo.MenuItem, *mygo.Window) { window.Hide() }},
+				{Label: "截图", Click: func(*mygo.MenuItem, *mygo.Window) { runTool(openSnippingTool) }},
+				{Label: "贴剪贴板", Click: func(*mygo.MenuItem, *mygo.Window) { runTool(pinClipboard) }},
 				{Label: "退出", Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
 			}),
 		}); err != nil {
 			log.Print(err)
 		}
 		if err := mygo.GlobalShortcut.Register(shortcut, show); err != nil {
+			log.Print(err)
+		}
+		if err := mygo.GlobalShortcut.Register(snipShortcut, func() { runTool(openSnippingTool) }); err != nil {
 			log.Print(err)
 		}
 	})

@@ -56,8 +56,9 @@ func countdown(remaining time.Duration) string {
 	return fmt.Sprintf("%02d:%02d", seconds/60, seconds%60)
 }
 
-func islandView(resize func(bool)) {
+func islandView(window func() *mygo.Window, resize func(bool)) {
 	expanded := ui.NewSignal(false)
+	captureStatus := ui.NewSignal("")
 	now := ui.NewSignal(time.Now())
 	power := ui.NewSignal(powerLabel())
 	timer := ui.NewSignal(focusTimer{minutes: 25, remaining: 25 * time.Minute})
@@ -166,6 +167,7 @@ func islandView(resize func(bool)) {
 					ui.Text(power).Style(s.FontSize(12), s.TextColor(mutedColor))
 					ui.Button("退出").Style(buttonBase).OnClick(func() { mygo.App.Quit() })
 				})
+				captureToolbar(window, captureStatus)
 			})
 		}, func() {
 			ui.Button("").Label("展开浮岛").Style(buttonBase, s.Width(s.Fill), s.Height(s.Fill),
