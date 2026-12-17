@@ -61,6 +61,12 @@ func (picker *screenshotPicker) open(island *mygo.Window) error {
 		restore()
 		return err
 	}
+	var targets []image.Rectangle
+	if frame, err := physicalMonitorBounds(uintptr(display.ID)); err == nil {
+		targets = windowTargets(frame)
+	}
+	cursor := mygo.Screen.CursorScreenPoint()
+	initial := image.Pt(cursor.X-bounds.X, cursor.Y-bounds.Y)
 	bitmap := ui.NewBitmap(snapshot)
 	action := copyCapture
 	finish := func(crop image.Rectangle, selected captureAction) {
@@ -82,7 +88,7 @@ func (picker *screenshotPicker) open(island *mygo.Window) error {
 		Width: bounds.Width, Height: bounds.Height, Frameless: true, AlwaysOnTop: true,
 		SkipTaskbar: true, DisableResize: true, DisableShadow: true,
 		Content: ui.View(func() {
-			picker.selectionView(snapshot.Bounds(), bitmap, finish)
+			picker.selectionView(snapshot.Bounds(), bitmap, targets, initial, finish)
 		}),
 	})
 	picker.window.OnClosed(func() {
@@ -128,15 +134,29 @@ func deliverScreenshot(parent *mygo.Window, img image.Image, action captureActio
 	}
 }
 
-func (picker *screenshotPicker) selectionView(pixels image.Rectangle, bitmap *ui.Bitmap, finish func(image.Rectangle, captureAction)) {
+func (picker *screenshotPicker) selectionView(pixels image.Rectangle, bitmap *ui.Bitmap, targets []image.Rectangle, initial image.Point, finish func(image.Rectangle, captureAction)) {
 	selection := ui.NewSignal(image.Rectangle{})
 	toolbar := ui.NewSignal(false)
 	status := ui.NewSignal("")
 	var gesture selectionGesture
 	var active bool
 	var canvas ui.Element
+	cursor := initial
+	autoWindow := ui.NewSignal(true)
+	var snappedPixels, snappedSelection image.Rectangle
+	targetAt := func(point image.Point, area ui.Rect) image.Rectangle {
+		if !autoWindow.Peek() || area.W <= 0 || area.H <= 0 {
+			return image.Rectangle{}
+		}
+		physical := image.Pt(int(float64(point.X)*float64(pixels.Dx())/float64(area.W)),
+			int(float64(point.Y)*float64(pixels.Dy())/float64(area.H))).Add(pixels.Min)
+		return windowAt(targets, physical)
+	}
 	selectedPixels := func() image.Rectangle {
 		r := selection.Peek()
+		if !r.Empty() && r == snappedSelection {
+			return snappedPixels
+		}
 		return selectionPixels(ui.Point{X: float32(r.Min.X), Y: float32(r.Min.Y)},
 			ui.Point{X: float32(r.Max.X), Y: float32(r.Max.Y)}, canvas.Bounds(), pixels)
 	}
@@ -155,10 +175,19 @@ func (picker *screenshotPicker) selectionView(pixels image.Rectangle, bitmap *ui
 	ui.Shortcut(0, ui.KeyEscape, func() { picker.window.Close() })
 	ui.Shortcut(0, ui.KeyEnter, func() {
 		if !active && selection.Peek().Empty() {
-			finish(pixels, copyCapture)
+			target := targetAt(cursor, canvas.Bounds())
+			if target.Empty() {
+				target = pixels
+			}
+			finish(target, copyCapture)
 			return
 		}
 		copySelection()
+	})
+	ui.Shortcut(ui.Shift, ui.KeyEnter, func() { finish(pixels, copyCapture) })
+	ui.Shortcut(0, ui.KeyTab, func() {
+		autoWindow.Set(!autoWindow.Peek())
+		canvas.Repaint()
 	})
 	ui.Shortcut(ui.Ctrl, ui.KeyC, copySelection)
 	ui.Shortcut(ui.Ctrl, ui.KeyT, func() { perform(pinCapture) })
@@ -172,7 +201,12 @@ func (picker *screenshotPicker) selectionView(pixels image.Rectangle, bitmap *ui
 		p.Fill(area, s.RGBA(0, 0, 0, 0.45), 0)
 		r := selection.Peek()
 		if r.Empty() {
-			return
+			if !active {
+				r = windowSelectionDIPs(targetAt(cursor, area), pixels, area)
+			}
+			if r.Empty() {
+				return
+			}
 		}
 		selected := ui.Rect{X: area.X + float32(r.Min.X), Y: area.Y + float32(r.Min.Y), W: float32(r.Dx()), H: float32(r.Dy())}
 		if selected.W < 1 || selected.H < 1 {
@@ -191,6 +225,11 @@ func (picker *screenshotPicker) selectionView(pixels image.Rectangle, bitmap *ui
 					}
 				}
 			}
+		}
+	}).OnPointerMove(func(x, y float32) {
+		cursor = image.Pt(int(x), int(y))
+		if selection.Peek().Empty() {
+			canvas.Repaint()
 		}
 	}).OnPointer(func(event ui.PointerEvent) {
 		area := canvas.Bounds()
@@ -220,7 +259,22 @@ func (picker *screenshotPicker) selectionView(pixels image.Rectangle, bitmap *ui
 		case ui.PointerRelease:
 			if active && event.Button == 0 {
 				active = false
-				selection.Set(gesture.update(point, limits))
+				next := gesture.update(point, limits)
+				delta := point.Sub(gesture.start)
+				if !gesture.moving && gesture.xEdge == 0 && gesture.yEdge == 0 &&
+					delta.X*delta.X+delta.Y*delta.Y <= 9 {
+					target := targetAt(point, area)
+					if !target.Empty() {
+						snappedPixels = target
+						snappedSelection = windowSelectionDIPs(target, pixels, area)
+						next = snappedSelection
+					}
+				}
+				if next != snappedSelection {
+					snappedSelection, snappedPixels = image.Rectangle{}, image.Rectangle{}
+				}
+				selection.Set(next)
+				cursor = point
 				toolbar.Set(!selection.Peek().Empty())
 			}
 		case ui.PointerCancel:
@@ -233,7 +287,12 @@ func (picker *screenshotPicker) selectionView(pixels image.Rectangle, bitmap *ui
 		canvas.Repaint()
 	}).Children(func() {
 		ui.Show(func() bool { return selection.Get().Empty() }, func() {
-			ui.Text("拖动框选  ·  Enter 复制当前屏幕  ·  Esc 取消").
+			ui.Text(func() string {
+				if autoWindow.Get() {
+					return "单击选窗或拖动框选  ·  Tab 关闭窗口预选  ·  Esc 取消"
+				}
+				return "拖动框选  ·  Tab 开启窗口预选  ·  Esc 取消"
+			}).
 				Style(s.Padding(8, 14), s.Radius(12), s.Background(shellColor), s.TextColor(textColor))
 		})
 		ui.Show(toolbar.Get, func() {
@@ -271,6 +330,17 @@ func (picker *screenshotPicker) selectionView(pixels image.Rectangle, bitmap *ui
 			})
 		})
 	})
+}
+
+func windowSelectionDIPs(target, pixels image.Rectangle, area ui.Rect) image.Rectangle {
+	if target.Empty() || pixels.Empty() {
+		return image.Rectangle{}
+	}
+	target = target.Sub(pixels.Min)
+	sx := float64(area.W) / float64(pixels.Dx())
+	sy := float64(area.H) / float64(pixels.Dy())
+	return image.Rect(int(math.Floor(float64(target.Min.X)*sx)), int(math.Floor(float64(target.Min.Y)*sy)),
+		int(math.Ceil(float64(target.Max.X)*sx)), int(math.Ceil(float64(target.Max.Y)*sy)))
 }
 
 func selectionPixels(start, end ui.Point, area ui.Rect, pixels image.Rectangle) image.Rectangle {

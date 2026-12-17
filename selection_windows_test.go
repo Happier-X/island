@@ -27,7 +27,7 @@ func TestSelectionToolbarAndShortcuts(t *testing.T) {
 	var action captureAction
 	done := 0
 	tester := ui.NewTester(func() {
-		picker.selectionView(pixels, ui.NewBitmap(image.NewRGBA(pixels)), func(r image.Rectangle, a captureAction) {
+		picker.selectionView(pixels, ui.NewBitmap(image.NewRGBA(pixels)), nil, image.Point{}, func(r image.Rectangle, a captureAction) {
 			crop, action = r, a
 			done++
 		})
@@ -47,5 +47,33 @@ func TestSelectionToolbarAndShortcuts(t *testing.T) {
 	tester.Key(ui.Ctrl, ui.KeyC)
 	if done != 2 || action != copyCapture {
 		t.Fatalf("Ctrl+C action=%v, calls=%d", action, done)
+	}
+}
+
+func TestWindowSnapClickCopiesExactPixels(t *testing.T) {
+	picker := &screenshotPicker{}
+	pixels := image.Rect(0, 0, 1440, 900)
+	front := image.Rect(151, 131, 779, 639)
+	back := image.Rect(0, 0, 1140, 700)
+	var crop image.Rectangle
+	calls := 0
+	tester := ui.NewTester(func() {
+		picker.selectionView(pixels, ui.NewBitmap(image.NewRGBA(pixels)), []image.Rectangle{front, back},
+			image.Pt(300, 200), func(r image.Rectangle, action captureAction) {
+				if action != copyCapture {
+					t.Fatalf("expected copy action, got %v", action)
+				}
+				crop, calls = r, calls+1
+			})
+	}, 960, 600)
+	at := ui.Point{X: 300, Y: 200}
+	tester.MoveTo(at)
+	tester.ClickAt(at)
+	if calls != 0 {
+		t.Fatal("single click should lock the window without copying")
+	}
+	tester.ClickCount(at, 2)
+	if calls != 1 || crop != front {
+		t.Fatalf("double-click captured %v, calls=%d; want front window %v", crop, calls, front)
 	}
 }

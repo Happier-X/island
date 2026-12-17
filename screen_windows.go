@@ -48,11 +48,22 @@ func captureMonitor(handle uintptr) (*image.RGBA, error) {
 func captureMonitorRegion(handle uintptr, region *image.Rectangle) (*image.RGBA, error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
+	bounds, err := physicalMonitorBounds(handle)
+	if err != nil {
+		return nil, err
+	}
+	return captureDesktopRect(bounds, region)
+}
+
+func physicalMonitorBounds(handle uintptr) (screenRect, error) {
 	info := screenMonitorInfo{size: uint32(unsafe.Sizeof(screenMonitorInfo{}))}
 	if ok, _, err := monitorInfo.Call(handle, uintptr(unsafe.Pointer(&info))); ok == 0 {
-		return nil, fmt.Errorf("读取显示器尺寸：%w", err)
+		return screenRect{}, fmt.Errorf("读取显示器尺寸：%w", err)
 	}
-	bounds := info.monitor
+	return info.monitor, nil
+}
+
+func captureDesktopRect(bounds screenRect, region *image.Rectangle) (*image.RGBA, error) {
 	if region != nil {
 		monitorSize := image.Rect(0, 0, int(bounds.right-bounds.left), int(bounds.bottom-bounds.top))
 		if region.Empty() || !region.In(monitorSize) {
