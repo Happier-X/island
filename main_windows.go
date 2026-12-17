@@ -42,6 +42,8 @@ func main() {
 	}
 
 	var window *mygo.Window
+	var picker screenshotPicker
+	screenshot := func() error { return picker.open(window) }
 	var expanded bool
 	show := func() {
 		if window != nil {
@@ -59,7 +61,7 @@ func main() {
 			Frameless: true, Transparent: true, AlwaysOnTop: true, SkipTaskbar: true,
 			DisableResize: true, DisableShadow: true,
 			Content: ui.View(func() {
-				islandView(func() *mygo.Window { return window }, func(open bool) {
+				islandView(func() *mygo.Window { return window }, screenshot, func(open bool) {
 					expanded = open
 					window.SetBounds(islandBounds(expanded))
 				})
@@ -79,7 +81,7 @@ func main() {
 			Menu: mygo.NewMenu([]*mygo.MenuItem{
 				{Label: "显示浮岛", Click: func(*mygo.MenuItem, *mygo.Window) { show() }},
 				{Label: "隐藏浮岛", Click: func(*mygo.MenuItem, *mygo.Window) { window.Hide() }},
-				{Label: "截图", Click: func(*mygo.MenuItem, *mygo.Window) { runTool(openSnippingTool) }},
+				{Label: "截图", Click: func(*mygo.MenuItem, *mygo.Window) { runTool(screenshot) }},
 				{Label: "贴剪贴板", Click: func(*mygo.MenuItem, *mygo.Window) { runTool(pinClipboard) }},
 				{Label: "退出", Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
 			}),
@@ -89,7 +91,7 @@ func main() {
 		if err := mygo.GlobalShortcut.Register(shortcut, show); err != nil {
 			log.Print(err)
 		}
-		if err := mygo.GlobalShortcut.Register(snipShortcut, func() { runTool(openSnippingTool) }); err != nil {
+		if err := mygo.GlobalShortcut.Register(snipShortcut, func() { runTool(screenshot) }); err != nil {
 			log.Print(err)
 		}
 	})
