@@ -104,42 +104,40 @@ func editorView(doc *markupDocument, window func() *mygo.Window, status *ui.Sign
 	ui.Shortcut(0, ui.KeyBackspace, func() { deleteLast(false) })
 
 	ui.Row().Style(s.Gap(4)).Children(func() {
-		compact := s.Padding(5, 9)
 		for _, item := range []markupTool{penTool, highlighterTool, arrowTool, boxTool, ellipseTool, mosaicTool, textTool, cropTool, sampleTool} {
-			ui.Button(string(item)).Style(buttonBase, compact, s.BorderWidth(1),
-				s.BorderColor(func() s.Color {
-					if tool.Get() == item {
-						return accent
-					}
-					return buttonFill
-				})).OnClick(func() {
+			toolbarToolButton(item, func() bool { return tool.Get() == item }).OnClick(func() {
 				if textEditing.Peek() {
 					commitText()
 				}
 				tool.Set(item)
 			})
 		}
-		ui.Button("旋转").Style(buttonBase, compact).OnClick(func() {
+		toolbarIconButton("rotate", "旋转").OnClick(func() {
 			if textEditing.Peek() {
 				commitText()
 			}
 			doc.add(markup{tool: rotateTool})
 			refresh()
 		})
-		ui.Button("撤销").Style(buttonBase, compact).Disabled(func() bool { return applied.Get() == 0 }).
+		toolbarIconButton("undo", "撤销").Tooltip("撤销 (Ctrl+Z)").Disabled(func() bool { return applied.Get() == 0 }).
 			OnClick(func() { step(-1) })
-		ui.Button("重做").Style(buttonBase, compact).Disabled(func() bool { return applied.Get() == count.Get() }).
+		toolbarIconButton("redo", "重做").Tooltip("重做 (Ctrl+Y)").Disabled(func() bool { return applied.Get() == count.Get() }).
 			OnClick(func() { step(1) })
-		ui.Button("删除").Style(buttonBase, compact).Disabled(func() bool { return applied.Get() == 0 }).
+		toolbarIconButton("trash", "删除").Tooltip("删除最后一条标注 (Delete)").Disabled(func() bool { return applied.Get() == 0 }).
 			OnClick(func() { deleteLast(true) })
 	})
 	ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
-		ui.Button(func() string { return markupColors[ink.Get()].name }).Label("切换画笔颜色").
-			Style(buttonBase).OnClick(func() { ink.Set((ink.Peek() + 1) % len(markupColors)) })
-		ui.Button(func() string { return fmt.Sprintf("线宽 %d", brush.Get()) }).Style(buttonBase).
+		toolbarColorButton("切换画笔颜色", "画笔颜色", ink)
+		toolbarIconValueButton("strokeWidth", "切换线宽",
+			func() string { return fmt.Sprintf("线宽 %d（点击切换）", brush.Get()) },
+			func() string { return fmt.Sprintf("%d", brush.Get()) }).
 			OnClick(func() { brush.Set(brush.Peek()%12 + 4) })
-		ui.Button(func() string { return fmt.Sprintf("%d%%", int(math.Round(zoom.Get()*100))) }).
-			Label("重置缩放").Style(buttonBase).OnClick(func() { changeZoom(1) })
+		toolbarIconValueButton("zoom", "重置缩放",
+			func() string {
+				return fmt.Sprintf("当前缩放 %d%%（点击重置）", int(math.Round(zoom.Get()*100)))
+			},
+			func() string { return fmt.Sprintf("%d%%", int(math.Round(zoom.Get()*100))) }).
+			OnClick(func() { changeZoom(1) })
 		ui.Text("透明度").Style(s.TextColor(mutedColor), s.FontSize(12))
 		ui.Slider(opacity, 0.30, 1).Label("窗口透明度").Style(s.Grow(1)).OnChange(func() {
 			window().SetOpacity(opacity.Peek())

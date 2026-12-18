@@ -131,9 +131,9 @@ func showCapture(data []byte, content string, pinned, trackHistory bool) error {
 					ui.Box().Style(s.Grow(1), s.Height(30)).DragWindow().Children(func() {
 						ui.Text("预览").Style(s.Padding(5), s.TextColor(mutedColor), s.FontSize(12))
 					})
-					ui.Button("复制").Style(buttonBase).OnClick(copyCapture)
+					toolbarIconButton("copy", "复制").Tooltip("复制 (Ctrl+C)").OnClick(copyCapture)
 					if document != nil {
-						ui.Button("保存").Style(buttonBase).OnClick(func() {
+						toolbarIconButton("save", "保存").OnClick(func() {
 							if edited := export(); len(edited) > 0 {
 								saveClipboardPNG(pin, edited, func(message string) {
 									if trackHistory && message == "已保存" {
@@ -143,13 +143,13 @@ func showCapture(data []byte, content string, pinned, trackHistory bool) error {
 								})
 							}
 						})
-						ui.Button("文字识别").Style(buttonBase).OnClick(func() {
+						toolbarIconButton("ocr", "文字识别").OnClick(func() {
 							if edited := export(); len(edited) > 0 {
 								showOCR(edited)
 							}
 						})
 					}
-					ui.Button("贴图").Style(buttonBase).OnClick(func() {
+					toolbarIconButton("pin", "贴图").OnClick(func() {
 						var edited []byte
 						if document != nil {
 							edited = export()
@@ -169,7 +169,7 @@ func showCapture(data []byte, content string, pinned, trackHistory bool) error {
 						}
 						pin.Close()
 					})
-					ui.Button("关闭").Style(buttonBase).OnClick(func() {
+					toolbarIconButton("close", "关闭").Tooltip("关闭 (Esc)").OnClick(func() {
 						commitEdit()
 						pin.Close()
 					})

@@ -547,15 +547,21 @@ func (picker *screenshotPicker) selectionView(snapshot *image.RGBA, targets capt
 			field.Focus(ui.FocusOptions{PreventScroll: true})
 		})
 		ui.Show(toolbar.Get, func() {
-			const width = 610
+			panelWidth := func() int {
+				if editing.Get() {
+					return 412
+				}
+				return 340
+			}
 			panelHeight := func() int {
 				if editing.Get() {
 					return 98
 				}
 				return 62
 			}
-			ui.Column().Style(s.Position(s.Absolute), s.Width(width), s.Height(func() float32 { return float32(panelHeight()) }),
+			ui.Column().Style(s.Position(s.Absolute), s.Width(func() float32 { return float32(panelWidth()) }), s.Height(func() float32 { return float32(panelHeight()) }),
 				s.Left(func() float32 {
+					width := panelWidth()
 					return float32(clamp(selection.Get().Max.X-width, 0, max(0, int(canvas.Bounds().W)-width)))
 				}), s.Top(func() float32 {
 					r := selection.Get()
@@ -575,16 +581,22 @@ func (picker *screenshotPicker) selectionView(snapshot *image.RGBA, targets capt
 					crop := selectedPixels()
 					return strconv.Itoa(crop.Dx()) + " × " + strconv.Itoa(crop.Dy())
 				}).Style(s.TextColor(mutedColor), s.FontSize(11))
-				ui.Row().Style(s.Gap(4)).Children(func() {
+				ui.Row().Style(s.Gap(4), s.Justify(s.Center)).Children(func() {
 					for _, button := range []struct {
-						label  string
-						action captureAction
-					}{{"复制", copyCapture}, {"贴图", pinCapture}, {"保存", saveCapture}, {"快存", quickSaveCapture}, {"文字识别", ocrCapture}} {
-						ui.Button(button.label).Style(buttonBase).OnClick(func() { perform(button.action) })
+						icon, label, tip string
+						action           captureAction
+					}{
+						{"copy", "复制", "复制 (Ctrl+C)", copyCapture},
+						{"pin", "贴图", "贴图 (Ctrl+T)", pinCapture},
+						{"save", "保存", "保存 (Ctrl+S)", saveCapture},
+						{"quickSave", "快存", "快存 (Ctrl+Shift+S)", quickSaveCapture},
+						{"ocr", "文字识别", "文字识别 (Shift+C)", ocrCapture},
+					} {
+						toolbarIconButton(button.icon, button.label).Tooltip(button.tip).OnClick(func() { perform(button.action) })
 					}
 					ui.Show(editing.Get, func() {
-						ui.Button("更多编辑").Style(buttonBase).OnClick(func() { perform(editCapture) })
-						ui.Button("重选").Style(buttonBase).OnClick(func() {
+						toolbarIconButton("editWindow", "更多编辑").OnClick(func() { perform(editCapture) })
+						toolbarIconButton("crop", "重选").OnClick(func() {
 							if textEditing.Peek() {
 								cancelText()
 							}
@@ -596,38 +608,29 @@ func (picker *screenshotPicker) selectionView(snapshot *image.RGBA, targets capt
 							canvas.Repaint()
 						})
 					}, func() {
-						ui.Button("标注").Style(buttonBase).OnClick(startMarkup)
-						ui.Button("长截图").Style(buttonBase).OnClick(func() { perform(longCapture) })
-						ui.Button("录制").Style(buttonBase).Menu(func(menu *ui.Menu) {
-							menu.Item("录制 GIF").OnClick(func() { perform(gifCapture) })
-							menu.Item("录制 MP4").OnClick(func() { perform(mp4Capture) })
+						toolbarIconButton("annotate", "标注").Tooltip("标注 (E)").OnClick(startMarkup)
+						toolbarIconButton("longCapture", "长截图").Tooltip("长截图 (L)").OnClick(func() { perform(longCapture) })
+						toolbarIconButton("video", "录制").Tooltip("录制 GIF / MP4").Menu(func(menu *ui.Menu) {
+							menu.Item("录制 GIF (R)").OnClick(func() { perform(gifCapture) })
+							menu.Item("录制 MP4 (Ctrl+R)").OnClick(func() { perform(mp4Capture) })
 						})
 					})
-					ui.Button("关闭").Style(buttonBase).OnClick(func() { picker.window.Close() })
+					toolbarIconButton("close", "关闭").Tooltip("关闭 (Esc)").OnClick(func() { picker.window.Close() })
 				})
 				ui.Show(editing.Get, func() {
-					ui.Row().Style(s.Gap(4)).Children(func() {
-						compact := s.Padding(5, 9)
+					ui.Row().Style(s.Gap(4), s.Justify(s.Center)).Children(func() {
 						for _, item := range []markupTool{penTool, highlighterTool, arrowTool, boxTool, ellipseTool, mosaicTool, textTool} {
-							ui.Button(string(item)).Style(buttonBase, compact, s.BorderWidth(1),
-								s.BorderColor(func() s.Color {
-									if tool.Get() == item {
-										return accent
-									}
-									return buttonFill
-								})).OnClick(func() {
+							toolbarToolButton(item, func() bool { return tool.Get() == item }).OnClick(func() {
 								if textEditing.Peek() {
 									commitText()
 								}
 								tool.Set(item)
 							})
 						}
-						ui.Button(func() string { return markupColors[ink.Get()].name }).
-							Label("切换标注颜色").Style(buttonBase, compact).
-							OnClick(func() { ink.Set((ink.Peek() + 1) % len(markupColors)) })
-						ui.Button("撤销").Style(buttonBase, compact).OnClick(stepMarkup(-1))
-						ui.Button("重做").Style(buttonBase, compact).OnClick(stepMarkup(1))
-						ui.Button("删除").Style(buttonBase, compact).OnClick(func() { deleteMarkup(true) })
+						toolbarColorButton("切换标注颜色", "标注颜色", ink)
+						toolbarIconButton("undo", "撤销").Tooltip("撤销 (Ctrl+Z)").OnClick(stepMarkup(-1))
+						toolbarIconButton("redo", "重做").Tooltip("重做 (Ctrl+Y)").OnClick(stepMarkup(1))
+						toolbarIconButton("trash", "删除").Tooltip("删除最后一条标注 (Delete)").OnClick(func() { deleteMarkup(true) })
 					})
 				})
 			})
