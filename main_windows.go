@@ -32,6 +32,23 @@ func islandBounds(expanded bool) mygo.Rectangle {
 	}
 }
 
+func islandWakeZone(bounds, area mygo.Rectangle) mygo.Rectangle {
+	width := min(bounds.Width, area.Width)
+	x := bounds.X + (bounds.Width-width)/2
+	bottom := min(area.Y+area.Height, bounds.Y+bounds.Height)
+	top := area.Y
+	if buildMode == "development" {
+		top = max(area.Y, bounds.Y)
+		bottom = area.Y + area.Height
+	}
+	return mygo.Rectangle{X: x, Y: top, Width: width, Height: max(0, bottom-top)}
+}
+
+func islandPointIn(point mygo.Point, bounds mygo.Rectangle) bool {
+	return point.X >= bounds.X && point.X < bounds.X+bounds.Width &&
+		point.Y >= bounds.Y && point.Y < bounds.Y+bounds.Height
+}
+
 func main() {
 	if runUpdateHelper() {
 		return
@@ -63,9 +80,10 @@ func main() {
 	var picker screenshotPicker
 	screenshot := func() error { return picker.open(window) }
 	var expanded bool
-	collapse := func() {}
+	var island *islandController
 	show := func() {
 		if window != nil {
+			island.Show()
 			window.SetBounds(islandBounds(expanded))
 			window.Show()
 			window.Focus()
@@ -91,7 +109,10 @@ func main() {
 			},
 		}
 		var updater *appUpdater
-		openSettings := settingsOpener(bindings, setDoubleCtrl, func() { updater.open() }, func() { updater.settingChanged() })
+		openSettings := settingsOpener(bindings, setDoubleCtrl, func() { updater.open() }, func() {
+			updater.settingChanged()
+			island.SettingsChanged()
+		})
 		bounds := islandBounds(false)
 		window = mygo.NewWindow(mygo.WindowOptions{
 			Title: appName, Position: &mygo.Point{X: bounds.X, Y: bounds.Y},
@@ -99,14 +120,36 @@ func main() {
 			Frameless: true, Transparent: true, AlwaysOnTop: true, SkipTaskbar: true,
 			DisableResize: true, DisableShadow: true,
 			Content: ui.View(func() {
-				collapse = islandView(func() *mygo.Window { return window }, screenshot, func() { runTool(openSettings) }, openLauncher, func(open bool) {
-					expanded = open
-					window.SetBounds(islandBounds(expanded))
+				island = islandView(func() *mygo.Window { return window }, screenshot, func() { runTool(openSettings) }, openLauncher, islandHooks{
+					resize: func(open bool) {
+						expanded = open
+						if window != nil {
+							window.SetBounds(islandBounds(expanded))
+						}
+					},
+					setShown: func(visible bool) {
+						if window == nil {
+							return
+						}
+						if visible {
+							window.ShowInactive()
+						} else {
+							window.Hide()
+						}
+					},
+					wakePoint: func() bool {
+						zone := islandWakeZone(islandBounds(false), mygo.Screen.PrimaryDisplay().WorkArea)
+						return islandPointIn(mygo.Screen.CursorScreenPoint(), zone)
+					},
+					canWake: func() bool {
+						return picker.window == nil && picker.finishLong == nil && picker.stopRecording == nil
+					},
 				})
 			}),
 		})
-		window.OnBlur(func() { collapse() })
-		window.OnHide(func() { collapse() })
+		window.OnBlur(func() { island.Collapse() })
+		window.OnHide(func() { island.WindowHidden() })
+		window.OnShow(func() { island.WindowShown() })
 		window.OnClosed(func() { mygo.App.Quit() })
 		updater = startAppUpdater(window, func() bool {
 			return expanded || focusTimerRunning || picker.window != nil || picker.finishLong != nil ||
@@ -117,7 +160,7 @@ func main() {
 			Icon: trayIcon(false), ToolTip: appName,
 			Menu: mygo.NewMenu([]*mygo.MenuItem{
 				{Label: "显示浮岛", Click: func(*mygo.MenuItem, *mygo.Window) { show() }},
-				{Label: "隐藏浮岛", Click: func(*mygo.MenuItem, *mygo.Window) { window.Hide() }},
+				{Label: "隐藏浮岛", Click: func(*mygo.MenuItem, *mygo.Window) { island.Hide() }},
 				screenshotItem,
 				{Label: "贴剪贴板", Click: func(*mygo.MenuItem, *mygo.Window) { runTool(pinClipboard) }},
 				{Label: "恢复上次关闭的贴图", Click: func(*mygo.MenuItem, *mygo.Window) { runTool(reopenLastPin) }},

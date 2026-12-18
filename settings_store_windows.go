@@ -26,6 +26,7 @@ type appSettings struct {
 	SaveFormat         string                `json:"saveFormat"`
 	DoubleCtrlLauncher bool                  `json:"doubleCtrlLauncher"`
 	AutoUpdate         bool                  `json:"autoUpdate"`
+	AutoHide           bool                  `json:"autoHide"`
 }
 
 var localSettings = defaultSettings()
@@ -37,7 +38,7 @@ func defaultSettings() appSettings {
 	}
 	return appSettings{
 		Shortcuts:  [shortcutCount]string{prefix + "I", prefix + "S", prefix + "T", prefix + "H", prefix + "R", prefix + "Space"},
-		WindowSnap: true, Magnifier: true, AutoStitch: true, PinOpacity: 1, SaveFormat: "png", AutoUpdate: true,
+		WindowSnap: true, Magnifier: true, AutoStitch: true, PinOpacity: 1, SaveFormat: "png", AutoUpdate: true, AutoHide: true,
 	}
 }
 

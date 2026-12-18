@@ -95,6 +95,7 @@ func settingsOpener(bindings *shortcutBindings, setDoubleCtrl func(bool) error, 
 				recordHistory := ui.NewSignal(recording)
 				doubleCtrlLauncher := ui.NewSignal(localSettings.DoubleCtrlLauncher)
 				autoUpdate := ui.NewSignal(localSettings.AutoUpdate)
+				autoHide := ui.NewSignal(localSettings.AutoHide)
 				status := ui.NewSignal("")
 				suspend := func(on bool) {
 					if on && resume == nil {
@@ -120,6 +121,7 @@ func settingsOpener(bindings *shortcutBindings, setDoubleCtrl func(bool) error, 
 						AutoSave:   autoSave.Peek(), SaveFolder: saveFolder.Peek(), SaveFormat: saveFormat.Peek(),
 						DoubleCtrlLauncher: doubleCtrlLauncher.Peek(),
 						AutoUpdate:         autoUpdate.Peek(),
+						AutoHide:           autoHide.Peek(),
 					}
 					for i, key := range shortcuts {
 						next.Shortcuts[i] = key.Peek().Accelerator()
@@ -147,6 +149,7 @@ func settingsOpener(bindings *shortcutBindings, setDoubleCtrl func(bool) error, 
 					recordHistory.Set(true)
 					doubleCtrlLauncher.Set(value.DoubleCtrlLauncher)
 					autoUpdate.Set(value.AutoUpdate)
+					autoHide.Set(value.AutoHide)
 					status.Set("已填入默认值，点击保存后应用")
 				}
 				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16), s.Gap(12), s.Background(shellColor)).
@@ -201,6 +204,9 @@ func settingsOpener(bindings *shortcutBindings, setDoubleCtrl func(bool) error, 
 							})
 							settingsHeading("通用")
 							ui.Switch(recordHistory, "在本机保存截图历史").Style(s.TextColor(textColor))
+							ui.Switch(autoHide, "空闲时自动收起浮岛").Style(s.TextColor(textColor))
+							ui.Text("空闲 5 秒后自动隐藏，鼠标移到浮岛停靠位置可再次显示，也可使用「显示浮岛」快捷键。").
+								Style(s.TextColor(mutedColor), s.FontSize(12))
 							settingsHeading("应用更新")
 							ui.Switch(autoUpdate, "自动下载并在空闲时安装更新").Style(s.TextColor(textColor))
 							ui.Button("检查更新").Style(buttonBase).OnClick(checkUpdate)

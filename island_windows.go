@@ -9,9 +9,67 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-const collapseDelay = 500 * time.Millisecond
+const (
+	collapseDelay    = 500 * time.Millisecond
+	idleHideDelay    = 5 * time.Second
+	focusDoneDelay   = 12 * time.Second
+	wakePollInterval = 120 * time.Millisecond
+	wakePollHits     = 2
+)
 
 var focusTimerRunning bool
+
+type islandHooks struct {
+	resize    func(bool)
+	setShown  func(bool)
+	wakePoint func() bool
+	canWake   func() bool
+}
+
+type islandController struct {
+	collapse        func()
+	show            func()
+	hide            func()
+	windowHidden    func()
+	windowShown     func()
+	settingsChanged func()
+}
+
+func (controller *islandController) Collapse() {
+	if controller != nil && controller.collapse != nil {
+		controller.collapse()
+	}
+}
+
+func (controller *islandController) Show() {
+	if controller != nil && controller.show != nil {
+		controller.show()
+	}
+}
+
+func (controller *islandController) Hide() {
+	if controller != nil && controller.hide != nil {
+		controller.hide()
+	}
+}
+
+func (controller *islandController) WindowHidden() {
+	if controller != nil && controller.windowHidden != nil {
+		controller.windowHidden()
+	}
+}
+
+func (controller *islandController) WindowShown() {
+	if controller != nil && controller.windowShown != nil {
+		controller.windowShown()
+	}
+}
+
+func (controller *islandController) SettingsChanged() {
+	if controller != nil && controller.settingsChanged != nil {
+		controller.settingsChanged()
+	}
+}
 
 var (
 	shellColor = s.Hex("#000000")
@@ -60,7 +118,20 @@ func countdown(remaining time.Duration) string {
 	return fmt.Sprintf("%02d:%02d", seconds/60, seconds%60)
 }
 
-func islandView(window func() *mygo.Window, screenshot func() error, settings, launcher func(), resize func(bool)) func() {
+func islandView(window func() *mygo.Window, screenshot func() error, settings, launcher func(), hooks islandHooks) *islandController {
+	if hooks.resize == nil {
+		hooks.resize = func(bool) {}
+	}
+	if hooks.setShown == nil {
+		hooks.setShown = func(bool) {}
+	}
+	if hooks.wakePoint == nil {
+		hooks.wakePoint = func() bool { return false }
+	}
+	if hooks.canWake == nil {
+		hooks.canWake = func() bool { return true }
+	}
+	context := ui.Current()
 	ui.Current().Root().Style(s.Background(s.Transparent))
 	expanded := ui.NewSignal(false)
 	captureStatus := ui.NewSignal("")
@@ -68,9 +139,153 @@ func islandView(window func() *mygo.Window, screenshot func() error, settings, l
 	power := ui.NewSignal(powerLabel())
 	timer := ui.NewSignal(focusTimer{minutes: 25, remaining: 25 * time.Minute})
 	left := ui.NewMemo(func() time.Duration { return timer.Get().left(now.Get()) })
+	focusTimerRunning = false
+	visible := true
+	sleeping := false
+	hovered := false
+	wakeHits := 0
+	var cancelCollapse, cancelIdle, cancelWake func()
+	var scheduleIdleAfter func(time.Duration)
+	var sleepIsland func()
+	var wakeIsland func(bool)
+	var pollWake, startWakePoll func()
+	var setExpanded func(bool)
+	stopIdle := func() {
+		if cancelIdle != nil {
+			cancelIdle()
+			cancelIdle = nil
+		}
+	}
+	stopCollapse := func() {
+		if cancelCollapse != nil {
+			cancelCollapse()
+			cancelCollapse = nil
+		}
+	}
+	stopWakePoll := func() {
+		if cancelWake != nil {
+			cancelWake()
+			cancelWake = nil
+		}
+		wakeHits = 0
+	}
+	timerActive := func() bool {
+		current := timer.Peek()
+		total := time.Duration(current.minutes) * time.Minute
+		return !current.deadline.IsZero() || (current.remaining < total && !current.finished)
+	}
+	sleepIsland = func() {
+		if !visible || expanded.Peek() || !localSettings.AutoHide || timerActive() {
+			return
+		}
+		stopIdle()
+		stopCollapse()
+		visible = false
+		sleeping = true
+		hovered = false
+		stopWakePoll()
+		hooks.setShown(false)
+		if sleeping && !visible && cancelWake == nil {
+			startWakePoll()
+		}
+	}
+	scheduleIdleAfter = func(delay time.Duration) {
+		stopIdle()
+		if !localSettings.AutoHide || !visible || expanded.Peek() || timerActive() {
+			return
+		}
+		cancelIdle = context.After(delay, func() {
+			cancelIdle = nil
+			if !localSettings.AutoHide || !visible || expanded.Peek() || timerActive() {
+				return
+			}
+			if hovered || hooks.wakePoint() {
+				scheduleIdleAfter(idleHideDelay)
+				return
+			}
+			sleepIsland()
+		})
+	}
+	wakeIsland = func(expand bool) {
+		wasVisible := visible
+		sleeping = false
+		stopWakePoll()
+		if expand {
+			stopCollapse()
+			visible = true
+			if !expanded.Peek() {
+				expanded.Set(true)
+				hooks.resize(true)
+			}
+			if !wasVisible {
+				hooks.setShown(true)
+			}
+			return
+		}
+		visible = true
+		if !wasVisible {
+			hooks.setShown(true)
+		}
+		if !expanded.Peek() {
+			scheduleIdleAfter(idleHideDelay)
+		}
+	}
+	pollWake = func() {
+		cancelWake = nil
+		if visible || !sleeping || !localSettings.AutoHide {
+			wakeHits = 0
+			return
+		}
+		if hooks.canWake() && hooks.wakePoint() {
+			wakeHits++
+			if wakeHits >= wakePollHits {
+				wakeHits = 0
+				wakeIsland(false)
+				return
+			}
+		} else {
+			wakeHits = 0
+		}
+		cancelWake = context.After(wakePollInterval, pollWake)
+	}
+	startWakePoll = func() {
+		stopWakePoll()
+		cancelWake = context.After(wakePollInterval, pollWake)
+	}
+	setExpanded = func(open bool) {
+		if open && (!visible || sleeping) {
+			wakeIsland(true)
+			return
+		}
+		stopCollapse()
+		if expanded.Peek() == open {
+			if !open && visible {
+				scheduleIdleAfter(idleHideDelay)
+			}
+			return
+		}
+		expanded.Set(open)
+		hooks.resize(open)
+		if open {
+			stopIdle()
+		} else if visible {
+			scheduleIdleAfter(idleHideDelay)
+		}
+	}
+	collapse := func() { setExpanded(false) }
 	setTimer := func(value focusTimer) {
+		wasRunning := focusTimerRunning
+		running := !value.deadline.IsZero()
 		timer.Set(value)
-		focusTimerRunning = !value.deadline.IsZero()
+		focusTimerRunning = running
+		switch {
+		case running:
+			stopIdle()
+		case wasRunning && value.finished:
+			scheduleIdleAfter(focusDoneDelay)
+		case visible && !expanded.Peek() && !timerActive():
+			scheduleIdleAfter(idleHideDelay)
+		}
 	}
 
 	reset := func(minutes int) {
@@ -94,24 +309,6 @@ func islandView(window func() *mygo.Window, screenshot func() error, settings, l
 		now.Set(at)
 		setTimer(current)
 	}
-	var cancelCollapse func()
-	cancelPendingCollapse := func() {
-		if cancelCollapse != nil {
-			cancelCollapse()
-			cancelCollapse = nil
-		}
-	}
-	setExpanded := func(open bool) {
-		cancelPendingCollapse()
-		if expanded.Peek() == open {
-			return
-		}
-		expanded.Set(open)
-		resize(open)
-	}
-	collapse := func() { setExpanded(false) }
-
-	context := ui.Current()
 	nextPower := time.Now().Add(15 * time.Second)
 	var tick func()
 	tick = func() {
@@ -133,12 +330,22 @@ func islandView(window func() *mygo.Window, screenshot func() error, settings, l
 	context.After(time.Second, tick)
 
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).OnHover(func(inside bool) {
-		cancelPendingCollapse()
-		if !inside && expanded.Peek() {
+		hovered = inside
+		if inside {
+			stopCollapse()
+			stopIdle()
+			return
+		}
+		if expanded.Peek() {
+			stopCollapse()
 			cancelCollapse = context.After(collapseDelay, func() {
 				cancelCollapse = nil
 				collapse()
 			})
+			return
+		}
+		if visible {
+			scheduleIdleAfter(idleHideDelay)
 		}
 	}).Children(func() {
 		ui.Shortcut(0, ui.KeyEscape, collapse)
@@ -221,5 +428,66 @@ func islandView(window func() *mygo.Window, screenshot func() error, settings, l
 			})
 		})
 	})
-	return collapse
+	scheduleIdleAfter(idleHideDelay)
+	return &islandController{
+		collapse: collapse,
+		show:     func() { wakeIsland(false) },
+		hide: func() {
+			sleeping = false
+			hovered = false
+			visible = false
+			stopCollapse()
+			stopIdle()
+			stopWakePoll()
+			if expanded.Peek() {
+				expanded.Set(false)
+				hooks.resize(false)
+			}
+			hooks.setShown(false)
+		},
+		windowHidden: func() {
+			stopCollapse()
+			if expanded.Peek() {
+				expanded.Set(false)
+				hooks.resize(false)
+			}
+			visible = false
+			hovered = false
+			stopIdle()
+			if sleeping && localSettings.AutoHide {
+				if cancelWake == nil {
+					startWakePoll()
+				}
+			} else {
+				stopWakePoll()
+			}
+		},
+		windowShown: func() {
+			visible = true
+			sleeping = false
+			stopWakePoll()
+			if !expanded.Peek() {
+				scheduleIdleAfter(idleHideDelay)
+			}
+		},
+		settingsChanged: func() {
+			if !localSettings.AutoHide {
+				stopIdle()
+				stopWakePoll()
+				if sleeping {
+					wakeIsland(false)
+				}
+				return
+			}
+			if sleeping {
+				if cancelWake == nil {
+					startWakePoll()
+				}
+				return
+			}
+			if visible && !expanded.Peek() {
+				scheduleIdleAfter(idleHideDelay)
+			}
+		},
+	}
 }

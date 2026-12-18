@@ -13,7 +13,7 @@ func TestExistingSettingsGetLauncherShortcut(t *testing.T) {
 		t.Fatal(err)
 	}
 	settings, err := readSettings(path)
-	if err != nil || settings.Shortcuts[5] == "" || settings.Shortcuts[2] != "" || settings.Magnifier {
+	if err != nil || settings.Shortcuts[5] == "" || settings.Shortcuts[2] != "" || settings.Magnifier || !settings.AutoHide {
 		t.Fatalf("unexpected migrated settings: %+v, %v", settings, err)
 	}
 }
