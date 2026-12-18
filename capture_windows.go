@@ -68,8 +68,8 @@ func showCapture(data []byte, content string, pinned, trackHistory bool) error {
 		}
 		document = newMarkupDocument(original)
 		w, h := original.Bounds().Dx(), original.Bounds().Dy()
-		scale := min(1, 640/float64(w), 450/float64(h))
-		width, height = max(550, int(float64(w)*scale)+12), max(330, int(float64(h)*scale)+145)
+		scale := min(1, 680/float64(w), 450/float64(h))
+		width, height = max(680, int(float64(w)*scale)+12), max(330, int(float64(h)*scale)+145)
 	}
 
 	cursor := mygo.Screen.CursorScreenPoint()
@@ -82,14 +82,16 @@ func showCapture(data []byte, content string, pinned, trackHistory bool) error {
 	var pin *mygo.Window
 	minWidth, minHeight := 280, 100
 	if document != nil {
-		minWidth, minHeight = min(550, width), min(230, height)
+		minWidth, minHeight = min(680, width), min(230, height)
 	}
 	pin = mygo.NewWindow(mygo.WindowOptions{
 		Title: "浮岛截图预览", Position: &position, Width: width, Height: height,
 		MinWidth: minWidth, MinHeight: minHeight, Frameless: true,
 		Content: ui.View(func() {
 			status := ui.NewSignal("")
+			commitEdit := func() {}
 			export := func() []byte {
+				commitEdit()
 				if document.applied == 0 {
 					return data
 				}
@@ -167,10 +169,13 @@ func showCapture(data []byte, content string, pinned, trackHistory bool) error {
 						}
 						pin.Close()
 					})
-					ui.Button("关闭").Style(buttonBase).OnClick(func() { pin.Close() })
+					ui.Button("关闭").Style(buttonBase).OnClick(func() {
+						commitEdit()
+						pin.Close()
+					})
 				})
 				if document != nil {
-					editorView(document, func() *mygo.Window { return pin }, status)
+					commitEdit = editorView(document, func() *mygo.Window { return pin }, status)
 				} else {
 					ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.Padding(6)).Children(func() {
 						ui.Text(content).Style(s.TextColor(textColor))

@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"strings"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -22,7 +23,7 @@ var markupColors = []struct {
 	{"黑色", color.RGBA{A: 255}},
 }
 
-func editorView(doc *markupDocument, window func() *mygo.Window, status *ui.Signal[string]) {
+func editorView(doc *markupDocument, window func() *mygo.Window, status *ui.Signal[string]) func() {
 	tool := ui.NewSignal(penTool)
 	ink := ui.NewSignal(0)
 	brush := ui.NewSignal(4)
@@ -30,6 +31,10 @@ func editorView(doc *markupDocument, window func() *mygo.Window, status *ui.Sign
 	opacity := ui.NewSignal(1.0)
 	applied := ui.NewSignal(0)
 	count := ui.NewSignal(0)
+	textEditing := ui.NewSignal(false)
+	textValue := ui.NewSignal("")
+	var textPoint image.Point
+	var commitText, cancelText func()
 	var active markup
 	bitmap := previewBitmap(doc.pixels)
 	var canvas ui.Element
@@ -40,7 +45,48 @@ func editorView(doc *markupDocument, window func() *mygo.Window, status *ui.Sign
 		count.Set(len(doc.edits))
 		canvas.Repaint()
 	}
+	commitText = func() {
+		if !textEditing.Peek() {
+			return
+		}
+		value, point, inkIndex, brushSize := textValue.Peek(), textPoint, ink.Peek(), brush.Peek()
+		textEditing.Set(false)
+		textValue.Set("")
+		status.Set("")
+		if strings.TrimSpace(value) != "" {
+			doc.add(markup{
+				tool: textTool, points: []image.Point{point}, text: value,
+				fontSize: markupTextSize(brushSize), ink: markupColors[inkIndex].ink,
+			})
+			refresh()
+		} else {
+			canvas.Repaint()
+		}
+	}
+	cancelText = func() {
+		if !textEditing.Peek() {
+			return
+		}
+		textEditing.Set(false)
+		textValue.Set("")
+		status.Set("")
+		canvas.Repaint()
+	}
+	deleteLast := func(cancelDraft bool) {
+		if textEditing.Peek() {
+			if cancelDraft {
+				cancelText()
+			}
+			return
+		}
+		if doc.removeLast() {
+			refresh()
+		}
+	}
 	step := func(delta int) {
+		if textEditing.Peek() {
+			commitText()
+		}
 		if next := clamp(doc.applied+delta, 0, len(doc.edits)); next != doc.applied {
 			doc.applied = next
 			doc.rebuild()
@@ -54,25 +100,38 @@ func editorView(doc *markupDocument, window func() *mygo.Window, status *ui.Sign
 	ui.Shortcut(ui.Ctrl, ui.KeyZ, func() { step(-1) })
 	ui.Shortcut(ui.Ctrl, ui.KeyY, func() { step(1) })
 	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyZ, func() { step(1) })
+	ui.Shortcut(0, ui.KeyDelete, func() { deleteLast(false) })
+	ui.Shortcut(0, ui.KeyBackspace, func() { deleteLast(false) })
 
 	ui.Row().Style(s.Gap(4)).Children(func() {
-		for _, item := range []markupTool{penTool, arrowTool, boxTool, mosaicTool, cropTool, sampleTool} {
-			ui.Button(string(item)).Style(buttonBase, s.BorderWidth(1),
+		compact := s.Padding(5, 9)
+		for _, item := range []markupTool{penTool, highlighterTool, arrowTool, boxTool, ellipseTool, mosaicTool, textTool, cropTool, sampleTool} {
+			ui.Button(string(item)).Style(buttonBase, compact, s.BorderWidth(1),
 				s.BorderColor(func() s.Color {
 					if tool.Get() == item {
 						return accent
 					}
 					return buttonFill
-				})).OnClick(func() { tool.Set(item) })
+				})).OnClick(func() {
+				if textEditing.Peek() {
+					commitText()
+				}
+				tool.Set(item)
+			})
 		}
-		ui.Button("旋转").Style(buttonBase).OnClick(func() {
+		ui.Button("旋转").Style(buttonBase, compact).OnClick(func() {
+			if textEditing.Peek() {
+				commitText()
+			}
 			doc.add(markup{tool: rotateTool})
 			refresh()
 		})
-		ui.Button("撤销").Style(buttonBase).Disabled(func() bool { return applied.Get() == 0 }).
+		ui.Button("撤销").Style(buttonBase, compact).Disabled(func() bool { return applied.Get() == 0 }).
 			OnClick(func() { step(-1) })
-		ui.Button("重做").Style(buttonBase).Disabled(func() bool { return applied.Get() == count.Get() }).
+		ui.Button("重做").Style(buttonBase, compact).Disabled(func() bool { return applied.Get() == count.Get() }).
 			OnClick(func() { step(1) })
+		ui.Button("删除").Style(buttonBase, compact).Disabled(func() bool { return applied.Get() == 0 }).
+			OnClick(func() { deleteLast(true) })
 	})
 	ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
 		ui.Button(func() string { return markupColors[ink.Get()].name }).Label("切换画笔颜色").
@@ -106,6 +165,22 @@ func editorView(doc *markupDocument, window func() *mygo.Window, status *ui.Sign
 		area := canvas.Bounds()
 		destination := fittedImage(area, doc.pixels.Bounds(), zoom.Peek())
 		point, inside := editorPixel(event.Window, destination, doc.pixels.Bounds())
+		if textEditing.Peek() {
+			if event.Kind == ui.PointerPress && event.Button == 0 {
+				commitText()
+			}
+			canvas.Repaint()
+			return
+		}
+		if tool.Peek() == textTool {
+			if event.Kind == ui.PointerPress && event.Button == 0 && inside {
+				textPoint = point
+				textValue.Set("")
+				status.Set("输入文字 · Enter 确认 · Esc 取消")
+				textEditing.Set(true)
+			}
+			return
+		}
 		switch event.Kind {
 		case ui.PointerPress:
 			if event.Button == 0 && inside {
@@ -117,12 +192,12 @@ func editorView(doc *markupDocument, window func() *mygo.Window, status *ui.Sign
 					return
 				}
 				active = markup{tool: tool.Peek(), points: []image.Point{point},
-					ink: markupColors[ink.Peek()].ink, width: brush.Peek()}
+					ink: markupColors[ink.Peek()].ink, width: markupBrushWidth(tool.Peek(), brush.Peek())}
 				status.Set("")
 			}
 		case ui.PointerMove:
 			if len(active.points) > 0 {
-				if active.tool == penTool || len(active.points) == 1 {
+				if active.tool == penTool || active.tool == highlighterTool || len(active.points) == 1 {
 					active.points = append(active.points, point)
 				} else {
 					active.points[1] = point
@@ -132,7 +207,8 @@ func editorView(doc *markupDocument, window func() *mygo.Window, status *ui.Sign
 			if event.Button == 0 && len(active.points) > 0 {
 				active.points = append(active.points, point)
 				start := active.points[0]
-				if active.tool == penTool || start.X != point.X && start.Y != point.Y ||
+				if active.tool == penTool || active.tool == highlighterTool ||
+					start.X != point.X && start.Y != point.Y ||
 					active.tool == arrowTool && start != point {
 					doc.add(active)
 					refresh()
@@ -144,6 +220,66 @@ func editorView(doc *markupDocument, window func() *mygo.Window, status *ui.Sign
 		}
 		canvas.Repaint()
 	})
+	canvas.Children(func() {
+		ui.Show(textEditing.Get, func() {
+			overlayWidth := func() float32 {
+				area := canvas.Bounds()
+				destination := fittedImage(area, doc.pixels.Bounds(), zoom.Get())
+				return max(80, min(260, destination.W))
+			}
+			overlayLeft := func() float32 {
+				area := canvas.Bounds()
+				destination := fittedImage(area, doc.pixels.Bounds(), zoom.Peek())
+				width := overlayWidth()
+				x := destination.X + float32(textPoint.X)*destination.W/float32(max(1, doc.pixels.Bounds().Dx()))
+				if x+width > area.X+area.W {
+					x = area.X + area.W - width
+				}
+				return max(area.X, x)
+			}
+			overlayTop := func() float32 {
+				area := canvas.Bounds()
+				destination := fittedImage(area, doc.pixels.Bounds(), zoom.Peek())
+				y := destination.Y + float32(textPoint.Y)*destination.H/float32(max(1, doc.pixels.Bounds().Dy()))
+				if y > area.Y+area.H-120 {
+					y = area.Y + area.H - 120
+				}
+				return max(area.Y, y)
+			}
+			field := ui.TextArea(textValue).
+				Placeholder("输入标注文字，Enter 确认，Shift+Enter 换行").
+				Lines(1, 4).
+				OnTextKey(func(k ui.TextKey) bool {
+					switch k.Key {
+					case ui.KeyEnter:
+						if k.Mods&ui.Shift != 0 {
+							return false
+						}
+						commitText()
+						return true
+					case ui.KeyEscape:
+						if k.Mods == 0 {
+							cancelText()
+							return true
+						}
+					case ui.KeyTab:
+						return true
+					}
+					return false
+				}).
+				Style(s.Position(s.Absolute), s.Left(overlayLeft), s.Top(overlayTop),
+					s.Width(overlayWidth), s.MinWidth(0), s.MinHeight(36), s.MaxHeight(120),
+					s.Padding(6, 8), s.Radius(6), s.Background(s.RGBA(20, 20, 24, 0.94)),
+					s.BorderColor(accent), s.BorderWidth(1),
+					s.TextColor(func() s.Color {
+						c := markupColors[ink.Get()].ink
+						return s.RGBA(c.R, c.G, c.B, 1)
+					}), s.FontSize(14)).
+				Label("标注文字")
+			field.Focus(ui.FocusOptions{PreventScroll: true})
+		})
+	})
+	return commitText
 }
 
 func previewBitmap(pixels *image.RGBA) *ui.Bitmap {
@@ -185,15 +321,27 @@ func drawMarkupPreview(p *ui.Painter, destination ui.Rect, pixels image.Rectangl
 	c := s.RGBA(edit.ink.R, edit.ink.G, edit.ink.B, 1)
 	if edit.tool == cropTool || edit.tool == mosaicTool {
 		c = accent
+	} else if edit.tool == highlighterTool {
+		c = s.RGBA(edit.ink.R, edit.ink.G, edit.ink.B, 0.38)
 	}
 	line := func(a, b image.Point) {
 		p.Line(destination.X+float32(a.X)*sx, destination.Y+float32(a.Y)*sy,
 			destination.X+float32(b.X)*sx, destination.Y+float32(b.Y)*sy,
 			max(1, float32(edit.width)*sx), c)
 	}
-	if edit.tool == penTool {
+	if edit.tool == penTool || edit.tool == highlighterTool {
 		for i := 1; i < len(edit.points); i++ {
 			line(edit.points[i-1], edit.points[i])
+		}
+		return
+	}
+	if edit.tool == ellipseTool {
+		points := edit.ellipsePoints()
+		for i := 1; i < len(points); i++ {
+			line(points[i-1], points[i])
+		}
+		if len(points) > 1 {
+			line(points[len(points)-1], points[0])
 		}
 		return
 	}

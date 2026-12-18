@@ -35,17 +35,21 @@ func (m *inlineMarkup) step(delta int) {
 }
 
 func (m *inlineMarkup) pointer(event ui.PointerEvent, viewport ui.Rect, tool markupTool, ink int) {
+	if tool == textTool {
+		return
+	}
 	point, inside := editorPixel(event.Window, viewport, m.doc.pixels.Bounds())
 	switch event.Kind {
 	case ui.PointerPress:
 		if event.Button == 0 && inside {
-			m.active = markup{tool: tool, points: []image.Point{point}, width: 4, ink: markupColors[ink].ink}
+			m.active = markup{tool: tool, points: []image.Point{point},
+				width: markupBrushWidth(tool, defaultMarkupBrush), ink: markupColors[ink].ink}
 		}
 	case ui.PointerMove:
 		if len(m.active.points) == 0 {
 			return
 		}
-		if m.active.tool == penTool || len(m.active.points) == 1 {
+		if m.active.tool == penTool || m.active.tool == highlighterTool || len(m.active.points) == 1 {
 			m.active.points = append(m.active.points, point)
 		} else {
 			m.active.points[1] = point
@@ -56,7 +60,8 @@ func (m *inlineMarkup) pointer(event ui.PointerEvent, viewport ui.Rect, tool mar
 		}
 		start := m.active.points[0]
 		m.active.points = append(m.active.points, point)
-		if m.active.tool == penTool || start.X != point.X && start.Y != point.Y ||
+		if m.active.tool == penTool || m.active.tool == highlighterTool ||
+			start.X != point.X && start.Y != point.Y ||
 			m.active.tool == arrowTool && start != point {
 			m.doc.add(m.active)
 			m.refresh()

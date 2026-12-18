@@ -7,6 +7,7 @@ import (
 	"image/png"
 	"math"
 	"strconv"
+	"strings"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -175,6 +176,10 @@ func (picker *screenshotPicker) selectionView(snapshot *image.RGBA, targets capt
 	editing := ui.NewSignal(false)
 	tool := ui.NewSignal(penTool)
 	ink := ui.NewSignal(0)
+	textEditing := ui.NewSignal(false)
+	textValue := ui.NewSignal("")
+	var textPoint image.Point
+	var commitText, cancelText func()
 	var annotations *inlineMarkup
 	var snappedPixels, snappedSelection image.Rectangle
 	targetAt := func(point image.Point, area ui.Rect) image.Rectangle {
@@ -192,6 +197,9 @@ func (picker *screenshotPicker) selectionView(snapshot *image.RGBA, targets capt
 			ui.Point{X: float32(r.Max.X), Y: float32(r.Max.Y)}, canvas.Bounds(), pixels)
 	}
 	perform := func(action captureAction) {
+		if textEditing.Peek() && commitText != nil {
+			commitText()
+		}
 		crop := selectedPixels()
 		if crop.Empty() || active || annotations != nil && len(annotations.active.points) > 0 {
 			return
@@ -220,12 +228,55 @@ func (picker *screenshotPicker) selectionView(snapshot *image.RGBA, targets capt
 			return
 		}
 		annotations = newInlineMarkup(snapshot, crop)
+		textEditing.Set(false)
+		textValue.Set("")
 		editing.Set(true)
 		status.Set("")
 		canvas.Repaint()
 	}
+	commitText = func() {
+		if !textEditing.Peek() {
+			return
+		}
+		value, point := textValue.Peek(), textPoint
+		textEditing.Set(false)
+		textValue.Set("")
+		status.Set("")
+		if annotations != nil && strings.TrimSpace(value) != "" {
+			annotations.doc.add(markup{
+				tool: textTool, points: []image.Point{point}, text: value,
+				fontSize: markupTextSize(defaultMarkupBrush), ink: markupColors[ink.Peek()].ink,
+			})
+			annotations.refresh()
+		}
+		canvas.Repaint()
+	}
+	cancelText = func() {
+		if !textEditing.Peek() {
+			return
+		}
+		textEditing.Set(false)
+		textValue.Set("")
+		status.Set("")
+		canvas.Repaint()
+	}
+	deleteMarkup := func(cancelDraft bool) {
+		if textEditing.Peek() {
+			if cancelDraft {
+				cancelText()
+			}
+			return
+		}
+		if annotations != nil && annotations.doc.removeLast() {
+			annotations.refresh()
+			canvas.Repaint()
+		}
+	}
 	stepMarkup := func(delta int) func() {
 		return func() {
+			if textEditing.Peek() {
+				commitText()
+			}
 			if annotations != nil {
 				annotations.step(delta)
 				canvas.Repaint()
@@ -233,8 +284,18 @@ func (picker *screenshotPicker) selectionView(snapshot *image.RGBA, targets capt
 		}
 	}
 	copySelection := func() { perform(copyCapture) }
-	ui.Shortcut(0, ui.KeyEscape, func() { picker.window.Close() })
+	ui.Shortcut(0, ui.KeyEscape, func() {
+		if textEditing.Peek() {
+			cancelText()
+			return
+		}
+		picker.window.Close()
+	})
 	ui.Shortcut(0, ui.KeyEnter, func() {
+		if textEditing.Peek() {
+			commitText()
+			return
+		}
 		if !active && selection.Peek().Empty() {
 			target := targetAt(cursor.Peek(), canvas.Bounds())
 			if target.Empty() {
@@ -265,6 +326,8 @@ func (picker *screenshotPicker) selectionView(snapshot *image.RGBA, targets capt
 	ui.Shortcut(ui.Ctrl, ui.KeyZ, stepMarkup(-1))
 	ui.Shortcut(ui.Ctrl, ui.KeyY, stepMarkup(1))
 	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyZ, stepMarkup(1))
+	ui.Shortcut(0, ui.KeyDelete, func() { deleteMarkup(false) })
+	ui.Shortcut(0, ui.KeyBackspace, func() { deleteMarkup(false) })
 	ui.Shortcut(0, ui.KeyL, func() { perform(longCapture) })
 	ui.Shortcut(0, ui.KeyR, func() { perform(gifCapture) })
 	ui.Shortcut(ui.Ctrl, ui.KeyR, func() { perform(mp4Capture) })
@@ -327,7 +390,33 @@ func (picker *screenshotPicker) selectionView(snapshot *image.RGBA, targets capt
 	}).OnPointer(func(event ui.PointerEvent) {
 		area := canvas.Bounds()
 		if annotations != nil {
-			annotations.pointer(event, selectionViewport(selection.Peek(), area), tool.Peek(), ink.Peek())
+			selected := selectionViewport(selection.Peek(), area)
+			if textEditing.Peek() {
+				if event.Kind == ui.PointerPress && event.Button == 0 {
+					commitText()
+					point, inside := editorPixel(event.Window, selected, annotations.doc.pixels.Bounds())
+					if tool.Peek() == textTool && inside {
+						textPoint = point
+						textValue.Set("")
+						status.Set("输入文字 · Enter 确认 · Esc 取消")
+						textEditing.Set(true)
+					}
+				}
+				canvas.Repaint()
+				return
+			}
+			if tool.Peek() == textTool {
+				if event.Kind == ui.PointerPress && event.Button == 0 {
+					if point, inside := editorPixel(event.Window, selected, annotations.doc.pixels.Bounds()); inside {
+						textPoint = point
+						textValue.Set("")
+						status.Set("输入文字 · Enter 确认 · Esc 取消")
+						textEditing.Set(true)
+					}
+				}
+				return
+			}
+			annotations.pointer(event, selected, tool.Peek(), ink.Peek())
 			canvas.Repaint()
 			return
 		}
@@ -397,8 +486,68 @@ func (picker *screenshotPicker) selectionView(snapshot *image.RGBA, targets capt
 			}).
 				Style(s.Padding(8, 14), s.Radius(12), s.Background(shellColor), s.TextColor(textColor))
 		})
+		ui.Show(textEditing.Get, func() {
+			overlayWidth := func() float32 {
+				selected := selectionViewport(selection.Get(), canvas.Bounds())
+				return max(80, min(260, selected.W))
+			}
+			overlayLeft := func() float32 {
+				selected := selectionViewport(selection.Get(), canvas.Bounds())
+				width := overlayWidth()
+				x := selected.X
+				if annotations != nil {
+					x += float32(textPoint.X) * selected.W / float32(max(1, annotations.doc.pixels.Bounds().Dx()))
+					if x+width > selected.X+selected.W {
+						x = selected.X + selected.W - width
+					}
+				}
+				return max(selected.X, x)
+			}
+			overlayTop := func() float32 {
+				selected := selectionViewport(selection.Get(), canvas.Bounds())
+				y := selected.Y
+				if annotations != nil {
+					y += float32(textPoint.Y) * selected.H / float32(max(1, annotations.doc.pixels.Bounds().Dy()))
+					if y > selected.Y+selected.H-120 {
+						y = selected.Y + selected.H - 120
+					}
+				}
+				return max(selected.Y, y)
+			}
+			field := ui.TextArea(textValue).
+				Placeholder("输入标注文字，Enter 确认，Shift+Enter 换行").
+				Lines(1, 4).
+				OnTextKey(func(k ui.TextKey) bool {
+					switch k.Key {
+					case ui.KeyEnter:
+						if k.Mods&ui.Shift != 0 {
+							return false
+						}
+						commitText()
+						return true
+					case ui.KeyEscape:
+						if k.Mods == 0 {
+							cancelText()
+							return true
+						}
+					case ui.KeyTab:
+						return true
+					}
+					return false
+				}).
+				Style(s.Position(s.Absolute), s.Left(overlayLeft), s.Top(overlayTop),
+					s.Width(overlayWidth), s.MinWidth(0), s.MinHeight(36), s.MaxHeight(120),
+					s.Padding(6, 8), s.Radius(6), s.Background(s.RGBA(20, 20, 24, 0.94)),
+					s.BorderColor(accent), s.BorderWidth(1),
+					s.TextColor(func() s.Color {
+						c := markupColors[ink.Get()].ink
+						return s.RGBA(c.R, c.G, c.B, 1)
+					}), s.FontSize(14)).
+				Label("标注文字")
+			field.Focus(ui.FocusOptions{PreventScroll: true})
+		})
 		ui.Show(toolbar.Get, func() {
-			const width = 544
+			const width = 610
 			panelHeight := func() int {
 				if editing.Get() {
 					return 98
@@ -436,6 +585,9 @@ func (picker *screenshotPicker) selectionView(snapshot *image.RGBA, targets capt
 					ui.Show(editing.Get, func() {
 						ui.Button("更多编辑").Style(buttonBase).OnClick(func() { perform(editCapture) })
 						ui.Button("重选").Style(buttonBase).OnClick(func() {
+							if textEditing.Peek() {
+								cancelText()
+							}
 							annotations = nil
 							editing.Set(false)
 							toolbar.Set(false)
@@ -455,20 +607,27 @@ func (picker *screenshotPicker) selectionView(snapshot *image.RGBA, targets capt
 				})
 				ui.Show(editing.Get, func() {
 					ui.Row().Style(s.Gap(4)).Children(func() {
-						for _, item := range []markupTool{penTool, arrowTool, boxTool, mosaicTool} {
-							ui.Button(string(item)).Style(buttonBase, s.BorderWidth(1),
+						compact := s.Padding(5, 9)
+						for _, item := range []markupTool{penTool, highlighterTool, arrowTool, boxTool, ellipseTool, mosaicTool, textTool} {
+							ui.Button(string(item)).Style(buttonBase, compact, s.BorderWidth(1),
 								s.BorderColor(func() s.Color {
 									if tool.Get() == item {
 										return accent
 									}
 									return buttonFill
-								})).OnClick(func() { tool.Set(item) })
+								})).OnClick(func() {
+								if textEditing.Peek() {
+									commitText()
+								}
+								tool.Set(item)
+							})
 						}
 						ui.Button(func() string { return markupColors[ink.Get()].name }).
-							Label("切换标注颜色").Style(buttonBase).
+							Label("切换标注颜色").Style(buttonBase, compact).
 							OnClick(func() { ink.Set((ink.Peek() + 1) % len(markupColors)) })
-						ui.Button("撤销").Style(buttonBase).OnClick(stepMarkup(-1))
-						ui.Button("重做").Style(buttonBase).OnClick(stepMarkup(1))
+						ui.Button("撤销").Style(buttonBase, compact).OnClick(stepMarkup(-1))
+						ui.Button("重做").Style(buttonBase, compact).OnClick(stepMarkup(1))
+						ui.Button("删除").Style(buttonBase, compact).OnClick(func() { deleteMarkup(true) })
 					})
 				})
 			})
