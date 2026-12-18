@@ -147,7 +147,7 @@ func (u *appUpdater) check() {
 			}
 			if err != nil {
 				u.logger.Printf("未能检查浮岛更新：%v", err)
-				u.state.Set(updateViewState{phase: updateUnknown, message: "暂未获得更新信息，可稍后重新检查。"})
+				u.state.Set(updateViewState{phase: updateUnknown, message: "检查更新失败：" + err.Error()})
 				return
 			}
 			if release == nil {
@@ -269,7 +269,7 @@ func (u *appUpdater) open() {
 		u.check()
 	}
 	u.dialog = mygo.NewWindow(mygo.WindowOptions{
-		Title: "浮岛更新", Width: 550, Height: 350, MinWidth: 410, MinHeight: 270,
+		Title: "浮岛更新", Width: 550, Height: 380, MinWidth: 410, MinHeight: 290,
 		Content: ui.View(func() { u.view() }),
 	})
 	u.dialog.OnClosed(func() { u.dialog = nil })
@@ -278,6 +278,7 @@ func (u *appUpdater) open() {
 
 func (u *appUpdater) view() {
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16), s.Gap(10), s.Background(shellColor)).Children(func() {
+		ui.Text(currentVersionText()).Style(s.TextColor(mutedColor), s.FontSize(13))
 		ui.DynamicOn(func() updatePhase { return u.state.Get().phase }, func(_ updatePhase) {
 			state := u.state.Peek()
 			if state.release.Version == "" {
@@ -286,6 +287,8 @@ func (u *appUpdater) view() {
 					message = "正在检查更新…"
 				} else if state.phase == updateCurrent {
 					message = "当前已是最新版本"
+				} else if message == "" {
+					message = "暂未获得更新信息，可稍后重新检查。"
 				}
 				ui.Text(message).Style(s.TextColor(textColor))
 				if u.ctx.Err() == nil && state.phase != updateChecking {
@@ -293,7 +296,7 @@ func (u *appUpdater) view() {
 				}
 				return
 			}
-			ui.Text(fmt.Sprintf("浮岛 %s  ·  %.1f MiB", state.release.Version, mib(state.release.Size))).
+			ui.Text(fmt.Sprintf("新版本 %s  ·  %.1f MiB", state.release.Version, mib(state.release.Size))).
 				Style(s.TextColor(textColor), s.FontSize(18), s.FontWeight(s.Bold))
 			ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1)).Children(func() {
 				ui.Text(state.release.Notes).Style(s.TextColor(mutedColor))
@@ -328,6 +331,16 @@ func (u *appUpdater) view() {
 			})
 		})
 	})
+}
+
+func currentVersionText() string {
+	if buildMode == "development" {
+		return "当前版本：开发版"
+	}
+	if !update.ValidVersion(appVersion) {
+		return "当前版本：未知（本地构建）"
+	}
+	return "当前版本：" + appVersion
 }
 
 func mib(bytes int64) float64 { return float64(bytes) / (1 << 20) }

@@ -52,6 +52,81 @@ func TestOfficialReleaseNeedsDigest(t *testing.T) {
 	}
 }
 
+func TestCheckFallsBackToReleasePageWhenRateLimited(t *testing.T) {
+	asset := AssetName("windows", "amd64")
+	digest := strings.Repeat("b", 64)
+	var apiCalls, pageCalls, assetCalls atomic.Int32
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		switch req.URL.Path {
+		case "/api/latest":
+			apiCalls.Add(1)
+			http.Error(w, "rate limited", http.StatusForbidden)
+		case "/Happier-X/island/releases/latest":
+			http.Redirect(w, req, "/Happier-X/island/releases/tag/v0.4.1", http.StatusFound)
+		case "/Happier-X/island/releases/tag/v0.4.1":
+			pageCalls.Add(1)
+			fmt.Fprint(w, `<html><body><div data-test-selector="body-content" class="markdown-body"><h2>本次更新</h2><ul><li>修复自动更新</li></ul></div></body></html>`)
+		case "/Happier-X/island/releases/expanded_assets/v0.4.1":
+			fmt.Fprintf(w, `<ul><li class="Box-row d-flex"><a href="/Happier-X/island/releases/download/v0.4.1/%s"><span>%s</span></a><clipboard-copy value="sha256:%s"></clipboard-copy></li></ul>`, asset, asset, digest)
+		case "/Happier-X/island/releases/download/v0.4.1/" + asset:
+			assetCalls.Add(1)
+			if req.Method != http.MethodHead {
+				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+				return
+			}
+			w.Header().Set("Content-Length", "8")
+			w.Header().Set("Content-Type", "application/octet-stream")
+			w.WriteHeader(http.StatusOK)
+		default:
+			http.NotFound(w, req)
+		}
+	}))
+	defer server.Close()
+	service := Service{HTTP: server.Client(), API: server.URL + "/api/latest", Web: server.URL + "/Happier-X/island/releases"}
+	release, err := service.Check(context.Background(), "v0.4.0", asset)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if release == nil || release.Version != "v0.4.1" || release.SHA256 != digest || release.Size != 8 ||
+		!strings.Contains(release.Notes, "修复自动更新") ||
+		release.URL != server.URL+"/Happier-X/island/releases/download/v0.4.1/"+asset {
+		t.Fatalf("unexpected fallback release: %+v", release)
+	}
+	if apiCalls.Load() != 1 || pageCalls.Load() != 1 || assetCalls.Load() != 1 {
+		t.Fatalf("unexpected request counts: api=%d page=%d asset=%d", apiCalls.Load(), pageCalls.Load(), assetCalls.Load())
+	}
+}
+
+func TestReleasePageNeedsDigest(t *testing.T) {
+	asset := AssetName("windows", "amd64")
+	var assetCalls atomic.Int32
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		switch req.URL.Path {
+		case "/api/latest":
+			http.Error(w, "rate limited", http.StatusForbidden)
+		case "/Happier-X/island/releases/latest":
+			http.Redirect(w, req, "/Happier-X/island/releases/tag/v0.4.1", http.StatusFound)
+		case "/Happier-X/island/releases/tag/v0.4.1":
+			fmt.Fprint(w, `<html><body><div data-test-selector="body-content">notes</div></body></html>`)
+		case "/Happier-X/island/releases/expanded_assets/v0.4.1":
+			fmt.Fprintf(w, `<ul><li class="Box-row"><a href="/Happier-X/island/releases/download/v0.4.1/%s">%s</a></li></ul>`, asset, asset)
+		case "/Happier-X/island/releases/download/v0.4.1/" + asset:
+			assetCalls.Add(1)
+			http.Error(w, "unexpected asset probe", http.StatusInternalServerError)
+		default:
+			http.NotFound(w, req)
+		}
+	}))
+	defer server.Close()
+	service := Service{HTTP: server.Client(), API: server.URL + "/api/latest", Web: server.URL + "/Happier-X/island/releases"}
+	if _, err := service.checkOnce(context.Background(), "v0.4.0", asset); err == nil || !strings.Contains(err.Error(), "SHA-256") {
+		t.Fatalf("expected missing digest error, got %v", err)
+	}
+	if assetCalls.Load() != 0 {
+		t.Fatal("probed an asset without a trusted digest")
+	}
+}
+
 func TestDownloadFallsBackFromTamperedMirror(t *testing.T) {
 	data := "trusted release package"
 	var mirrorUsed, upstreamUsed atomic.Bool

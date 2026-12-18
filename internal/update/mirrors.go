@@ -19,22 +19,10 @@ type source struct {
 }
 
 func (s *Service) sources(ctx context.Context, release Release) []string {
-	candidates := []string{release.URL}
-	seen := map[string]bool{release.URL: true}
-	for _, prefix := range s.Mirrors {
-		link := strings.TrimRight(strings.TrimSpace(prefix), "/") + "/"
-		u, err := url.Parse(link)
-		if err == nil && u.Scheme == "https" && u.Host != "" && u.User == nil && u.RawQuery == "" && u.Fragment == "" {
-			candidate := link + release.URL
-			if !seen[candidate] {
-				seen[candidate] = true
-				candidates = append(candidates, candidate)
-			}
-		}
-	}
+	candidates := s.candidateURLs(release.URL)
 	probed := make(chan source, len(candidates))
 	for _, candidate := range candidates {
-		go func() {
+		go func(candidate string) {
 			test, cancel := context.WithTimeout(ctx, ProbeTimeout)
 			defer cancel()
 			start := time.Now()
@@ -45,7 +33,7 @@ func (s *Service) sources(ctx context.Context, release Release) []string {
 				if requestErr == nil {
 					res.Body.Close()
 					if res.StatusCode == http.StatusOK && res.ContentLength == release.Size &&
-						!strings.Contains(res.Header.Get("Content-Type"), "text/html") {
+						!strings.Contains(strings.ToLower(res.Header.Get("Content-Type")), "text/html") {
 						delay := time.Since(start)
 						s.log("更新源探活成功：%s (%s)", candidate, delay)
 						probed <- source{candidate, delay}
@@ -55,7 +43,7 @@ func (s *Service) sources(ctx context.Context, release Release) []string {
 			}
 			s.log("更新源探活失败：%s", candidate)
 			probed <- source{}
-		}()
+		}(candidate)
 	}
 	var available []source
 	for range candidates {
@@ -72,4 +60,21 @@ func (s *Service) sources(ctx context.Context, release Release) []string {
 		result = append(result, release.URL)
 	}
 	return result
+}
+
+func (s *Service) candidateURLs(assetURL string) []string {
+	candidates := []string{assetURL}
+	seen := map[string]bool{assetURL: true}
+	for _, prefix := range s.Mirrors {
+		link := strings.TrimRight(strings.TrimSpace(prefix), "/") + "/"
+		u, err := url.Parse(link)
+		if err == nil && u.Scheme == "https" && u.Host != "" && u.User == nil && u.RawQuery == "" && u.Fragment == "" {
+			candidate := link + assetURL
+			if !seen[candidate] {
+				seen[candidate] = true
+				candidates = append(candidates, candidate)
+			}
+		}
+	}
+	return candidates
 }

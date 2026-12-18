@@ -64,7 +64,7 @@
 
 正式发布包启动后异步检查 GitHub Releases，每 6 小时复查。默认开启自动更新，后台下载后在 Windows 会话空闲至少 3 分钟、且浮岛没有展开面板、专注任务或其他窗口时安装，也可在主动退出时安装。关闭自动更新后，新版本会显示版本号、文件大小和发布说明，由用户确认下载并选择「安装并重启」。也可从设置或托盘手动进入更新页。
 
-镜像只用于下载，版本信息、大小和 SHA-256 可信来源为 GitHub 官方 API。内置 `gh-proxy.com` 和 `gh-proxy.org`，探活失败时回到 GitHub 官方源。可通过环境变量 `ISLAND_UPDATE_MIRRORS` 配置逗号分隔的 HTTPS 镜像前缀；空值表示直连。断电或中断留下的部分文件在支持 HTTP Range 的来源继续下载。下载与安装日志放在各版本配置目录下的 `update` 文件夹。
+更新会优先读取 GitHub 官方 Releases API；若 API 限流或不可用，则回退读取 GitHub 官方发布页及其公布的 SHA-256，镜像只用于下载。内置 `gh-proxy.com` 和 `gh-proxy.org`，探活失败时回到 GitHub 官方源。可通过环境变量 `ISLAND_UPDATE_MIRRORS` 配置逗号分隔的 HTTPS 镜像前缀；空值表示直连。断电或中断留下的部分文件在支持 HTTP Range 的来源继续下载。下载与安装日志放在各版本配置目录下的 `update` 文件夹。
 
 Windows 更新辅助进程在旧进程结束后静默执行已校验的 Inno Setup 安装包。安装成功后从安装目录启动浮岛，安装失败时尝试重新打开原程序，并在 `update\setup.log` 中记录安装器详情。未来发布的 macOS 包可使用 `Island-darwin-<arch>.app.zip`（根目录 `Island.app`），Linux 可使用 `Island-linux-<arch>.AppImage`。当前浮岛主程序仅提供 Windows 发布，其他平台仅包含更新服务与安装执行器。
 
