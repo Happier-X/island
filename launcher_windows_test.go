@@ -15,11 +15,19 @@ type stubLauncherIcons struct{}
 func (stubLauncherIcons) get(string) *ui.Bitmap  { return nil }
 func (stubLauncherIcons) request(string, func()) {}
 
-func stubLauncherIconsForTest(t *testing.T) {
-	t.Helper()
-	previous := launcherIcons
-	launcherIcons = stubLauncherIcons{}
-	t.Cleanup(func() { launcherIcons = previous })
+type countingLauncherIcons struct {
+	requests int
+}
+
+func (icons *countingLauncherIcons) get(string) *ui.Bitmap { return nil }
+
+func (icons *countingLauncherIcons) request(string, func()) {
+	icons.requests++
+}
+
+type launcherResize struct {
+	active bool
+	rows   int
 }
 
 type launcherHarness struct {
@@ -29,14 +37,21 @@ type launcherHarness struct {
 	closed    int
 	refreshed int
 	saved     []launcherState
-	resized   []int
+	resized   []launcherResize
 	focus     func()
 	runErr    error
 }
 
 func newLauncherHarness(t *testing.T, apps []launchApp, initial launcherState, width int) *launcherHarness {
 	t.Helper()
-	stubLauncherIconsForTest(t)
+	return newLauncherHarnessWithIcons(t, apps, initial, width, stubLauncherIcons{})
+}
+
+func newLauncherHarnessWithIcons(t *testing.T, apps []launchApp, initial launcherState, width int, icons launcherIconProvider) *launcherHarness {
+	t.Helper()
+	previous := launcherIcons
+	launcherIcons = icons
+	t.Cleanup(func() { launcherIcons = previous })
 	harness := &launcherHarness{}
 	height := float32(launcherHeight(len(apps), 900))
 	harness.tester = ui.NewTester(func() {
@@ -51,9 +66,18 @@ func newLauncherHarness(t *testing.T, apps []launchApp, initial launcherState, w
 			return nil
 		}, func() { harness.closed++ }, func() { harness.refreshed++ }, func(next launcherState) {
 			harness.saved = append(harness.saved, next)
-		}, func(rows int) { harness.resized = append(harness.resized, rows) }, func(fn func()) { harness.focus = fn })
+		}, func(active bool, rows int) {
+			harness.resized = append(harness.resized, launcherResize{active, rows})
+		}, func(fn func()) { harness.focus = fn })
 	}, float32(width), height)
 	return harness
+}
+
+func (harness *launcherHarness) lastResize() launcherResize {
+	if len(harness.resized) == 0 {
+		return launcherResize{}
+	}
+	return harness.resized[len(harness.resized)-1]
 }
 
 func TestLauncherMatchesNamesPinyinAndRegex(t *testing.T) {
@@ -130,14 +154,53 @@ func TestLauncherStateRoundTrip(t *testing.T) {
 	}
 }
 
+func TestLauncherStartsIdleAndRevealsOnlyOnQuery(t *testing.T) {
+	if launcherIdleHeight(900) != launcherMinHeight || launcherIdleHeight(40) != 40 {
+		t.Fatalf("idle height = %d, %d", launcherIdleHeight(900), launcherIdleHeight(40))
+	}
+	apps := []launchApp{{"记事本", "note"}, {"Visual Studio Code", "code"}, {"音乐", "music"}}
+	icons := &countingLauncherIcons{}
+	harness := newLauncherHarnessWithIcons(t, apps, launcherState{Recent: []string{"note"}}, 540, icons)
+	if _, visible := harness.tester.Find("记事本"); visible {
+		t.Fatal("launcher list should stay hidden before typing")
+	}
+	if icons.requests != 0 {
+		t.Fatalf("idle launcher requested %d icons", icons.requests)
+	}
+	if last := harness.lastResize(); last.active || last.rows != 0 {
+		t.Fatalf("initial resize = %+v, want idle", last)
+	}
+	harness.tester.Type("not")
+	if _, visible := harness.tester.Find("记事本"); !visible {
+		t.Fatal("typed query should reveal matching app")
+	}
+	if icons.requests == 0 {
+		t.Fatal("visible results should request icons")
+	}
+	if last := harness.lastResize(); !last.active || last.rows != 1 {
+		t.Fatalf("query resize = %+v, want active with 1 row", last)
+	}
+	harness.focus()
+	if _, visible := harness.tester.Find("记事本"); visible {
+		t.Fatal("reopening should clear the query and hide results")
+	}
+	if !harness.tester.Focused("搜索应用") {
+		t.Fatal("reopening should focus the search input")
+	}
+	if last := harness.lastResize(); last.active || last.rows != 0 {
+		t.Fatalf("reopen resize = %+v, want idle", last)
+	}
+}
+
 func TestLauncherShowsLaterResultsAndFitsShortSearch(t *testing.T) {
 	apps := make([]launchApp, 15)
 	for i := range apps {
 		apps[i] = launchApp{fmt.Sprintf("App %02d", i), fmt.Sprintf("app-%02d", i)}
 	}
 	harness := newLauncherHarness(t, apps, launcherState{}, 540)
-	if len(harness.resized) == 0 || harness.resized[len(harness.resized)-1] != len(apps) {
-		t.Fatalf("launcher resized to %v, want %d rows", harness.resized, len(apps))
+	harness.tester.Type("App")
+	if last := harness.lastResize(); !last.active || last.rows != len(apps) {
+		t.Fatalf("launcher resized to %+v, want active with %d rows", last, len(apps))
 	}
 	for i := 0; i < 12; i++ {
 		harness.tester.Key(0, ui.KeyDown)
@@ -154,9 +217,9 @@ func TestLauncherShowsLaterResultsAndFitsShortSearch(t *testing.T) {
 	if harness.closed != 1 || len(harness.saved) != 1 || harness.saved[0].Recent[0] != "app-12" {
 		t.Fatalf("after open: closed=%d saved=%v", harness.closed, harness.saved)
 	}
-	harness.tester.Type("App 14")
-	if len(harness.resized) == 0 || harness.resized[len(harness.resized)-1] != 1 {
-		t.Fatalf("short query did not reduce rows, resized=%v", harness.resized)
+	harness.tester.Type(" 14")
+	if last := harness.lastResize(); !last.active || last.rows != 1 {
+		t.Fatalf("short query did not reduce rows, resized=%+v", harness.resized)
 	}
 	if launcherHeight(1, 900) >= launcherHeight(len(apps), 900) {
 		t.Fatal("short query should reduce launcher height")
@@ -169,6 +232,7 @@ func TestLauncherKeyboardNavigation(t *testing.T) {
 		apps[i] = launchApp{fmt.Sprintf("App %02d", i), fmt.Sprintf("app-%02d", i)}
 	}
 	harness := newLauncherHarness(t, apps, launcherState{}, 540)
+	harness.tester.Type("App")
 	harness.tester.Key(0, ui.KeyEnd)
 	harness.tester.Key(0, ui.KeyHome)
 	harness.tester.Key(0, ui.KeyPageDown)
@@ -183,6 +247,7 @@ func TestLauncherKeyboardNavigation(t *testing.T) {
 func TestLauncherHoverUpdatesSelection(t *testing.T) {
 	apps := []launchApp{{"App 00", "app-00"}, {"App 01", "app-01"}, {"App 02", "app-02"}}
 	harness := newLauncherHarness(t, apps, launcherState{}, 540)
+	harness.tester.Type("App")
 	if err := harness.tester.Hover("App 02"); err != nil {
 		t.Fatal(err)
 	}
@@ -198,6 +263,12 @@ func TestLauncherClearSearchAndShortcuts(t *testing.T) {
 	harness.tester.Type("note")
 	if err := harness.tester.Click("清除搜索"); err != nil {
 		t.Fatal(err)
+	}
+	if _, visible := harness.tester.Find("记事本"); visible {
+		t.Fatal("clearing search should hide the result list")
+	}
+	if last := harness.lastResize(); last.active || last.rows != 0 {
+		t.Fatalf("clearing search resize = %+v, want idle", last)
 	}
 	if !harness.tester.Focused("搜索应用") {
 		t.Fatal("clear search should restore input focus")
@@ -220,6 +291,7 @@ func TestLauncherClearSearchAndShortcuts(t *testing.T) {
 func TestLauncherContextMenuPinsAndForgets(t *testing.T) {
 	apps := []launchApp{{"App 00", "app-00"}, {"App 01", "app-01"}}
 	harness := newLauncherHarness(t, apps, launcherState{Recent: []string{"app-01"}}, 540)
+	harness.tester.Type("App")
 	if err := harness.tester.RightClick("App 01"); err != nil {
 		t.Fatal(err)
 	}
@@ -259,6 +331,7 @@ func TestLauncherContextMenuPinsAndForgets(t *testing.T) {
 func TestLauncherLaunchFailureKeepsWindow(t *testing.T) {
 	apps := []launchApp{{"记事本", "note"}}
 	harness := newLauncherHarness(t, apps, launcherState{}, 540)
+	harness.tester.Type("note")
 	harness.runErr = errors.New("boom")
 	harness.tester.Key(0, ui.KeyEnter)
 	if harness.closed != 0 || len(harness.saved) != 0 {
