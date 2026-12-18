@@ -161,6 +161,9 @@ func TestLauncherStartsIdleAndRevealsOnlyOnQuery(t *testing.T) {
 	apps := []launchApp{{"记事本", "note"}, {"Visual Studio Code", "code"}, {"音乐", "music"}}
 	icons := &countingLauncherIcons{}
 	harness := newLauncherHarnessWithIcons(t, apps, launcherState{Recent: []string{"note"}}, 540, icons)
+	if !harness.tester.Focused("搜索应用") {
+		t.Fatal("opening the launcher should focus the search input")
+	}
 	if _, visible := harness.tester.Find("记事本"); visible {
 		t.Fatal("launcher list should stay hidden before typing")
 	}

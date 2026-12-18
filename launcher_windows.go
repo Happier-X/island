@@ -36,12 +36,22 @@ func launcherOpener() func() {
 	var indexedAt time.Time
 	var window *mygo.Window
 	var focusInput func()
-	return func() {
-		if window != nil {
+	present := func() {
+		mygo.RunOnMain(func() {
+			if window == nil {
+				return
+			}
+			hwnd := window.NativeHandle()
 			window.Focus()
+			activateWindow(hwnd)
 			if focusInput != nil {
 				focusInput()
 			}
+		})
+	}
+	return func() {
+		if window != nil {
+			present()
 			return
 		}
 		initial := launcherState{}
@@ -131,8 +141,8 @@ func launcherOpener() func() {
 			window = nil
 			focusInput = nil
 		})
+		present()
 		launched.OnBlur(func() { launched.Close() })
-		launched.Focus()
 	}
 }
 
