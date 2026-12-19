@@ -367,16 +367,16 @@ func (p *networkPoller) read() networkState {
 	state := networkState{}
 	if p.statics != 0 {
 		var profile uintptr
-		if !winComFailed(winComCall(p.statics, 8, uintptr(unsafe.Pointer(&profile)))) && profile != 0 {
+		if !winComFailed(winComCall(p.statics, 7, uintptr(unsafe.Pointer(&profile)))) && profile != 0 {
 			if iface := winComQueryInterface(profile, &iidConnectionProfile); iface != 0 {
 				winComRelease(profile)
 				profile = iface
+				var level int32
+				if !winComFailed(winComCall(profile, 7, uintptr(unsafe.Pointer(&level)))) {
+					state.Level = int(level)
+				}
+				state.Name = winReadHString(profile, 6)
 			}
-			var level int32
-			if !winComFailed(winComCall(profile, 7, uintptr(unsafe.Pointer(&level)))) {
-				state.Level = int(level)
-			}
-			state.Name = winReadHString(profile, 6)
 			winComRelease(profile)
 		}
 	}
