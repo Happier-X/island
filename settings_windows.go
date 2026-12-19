@@ -96,6 +96,9 @@ func settingsOpener(bindings *shortcutBindings, setDoubleCtrl func(bool) error, 
 				doubleCtrlLauncher := ui.NewSignal(localSettings.DoubleCtrlLauncher)
 				autoUpdate := ui.NewSignal(localSettings.AutoUpdate)
 				autoHide := ui.NewSignal(localSettings.AutoHide)
+				mediaCapsule := ui.NewSignal(localSettings.MediaCapsule)
+				systemNotices := ui.NewSignal(localSettings.SystemNotices)
+				liveActivities := ui.NewSignal(localSettings.LiveActivities)
 				status := ui.NewSignal("")
 				suspend := func(on bool) {
 					if on && resume == nil {
@@ -122,6 +125,9 @@ func settingsOpener(bindings *shortcutBindings, setDoubleCtrl func(bool) error, 
 						DoubleCtrlLauncher: doubleCtrlLauncher.Peek(),
 						AutoUpdate:         autoUpdate.Peek(),
 						AutoHide:           autoHide.Peek(),
+						MediaCapsule:       mediaCapsule.Peek(),
+						SystemNotices:      systemNotices.Peek(),
+						LiveActivities:     liveActivities.Peek(),
 					}
 					for i, key := range shortcuts {
 						next.Shortcuts[i] = key.Peek().Accelerator()
@@ -150,6 +156,9 @@ func settingsOpener(bindings *shortcutBindings, setDoubleCtrl func(bool) error, 
 					doubleCtrlLauncher.Set(value.DoubleCtrlLauncher)
 					autoUpdate.Set(value.AutoUpdate)
 					autoHide.Set(value.AutoHide)
+					mediaCapsule.Set(value.MediaCapsule)
+					systemNotices.Set(value.SystemNotices)
+					liveActivities.Set(value.LiveActivities)
 					status.Set("已填入默认值，点击保存后应用")
 				}
 				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16), s.Gap(12), s.Background(shellColor)).
@@ -207,6 +216,10 @@ func settingsOpener(bindings *shortcutBindings, setDoubleCtrl func(bool) error, 
 							ui.Switch(autoHide, "空闲时自动收起浮岛").Style(s.TextColor(textColor))
 							ui.Text("空闲 5 秒后自动隐藏，鼠标移到浮岛停靠位置可再次显示，也可使用「显示浮岛」快捷键。").
 								Style(s.TextColor(mutedColor), s.FontSize(12))
+							settingsHeading("灵动岛")
+							ui.Switch(mediaCapsule, "显示媒体播放胶囊和控制按钮").Style(s.TextColor(textColor))
+							ui.Switch(systemNotices, "显示音量、电源和网络状态提示").Style(s.TextColor(textColor))
+							ui.Switch(liveActivities, "显示实时活动与录制进度").Style(s.TextColor(textColor))
 							settingsHeading("应用更新")
 							ui.Switch(autoUpdate, "自动下载并在空闲时安装更新").Style(s.TextColor(textColor))
 							ui.Button("检查更新").Style(buttonBase).OnClick(checkUpdate)

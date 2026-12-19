@@ -37,6 +37,20 @@ var toolbarIcons = map[string]*ui.SVG{
 	"trash":       parseToolbarIcon(`<path d="M4 7h16"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v5M14 11v5"/>`),
 	"strokeWidth": parseToolbarIcon(`<path d="M4 6h16" stroke-width="1.4"/><path d="M4 12h16" stroke-width="2.4"/><path d="M4 18h16" stroke-width="3.8"/>`),
 	"zoom":        parseToolbarIcon(`<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/>`),
+	"music":       parseToolbarIcon(`<path d="M9 17V5l10-2v12"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="16.5" cy="15.5" r="2.5"/>`),
+	"play":        parseToolbarIcon(`<path d="m8 5 11 7-11 7V5Z" fill="currentColor" stroke="none"/>`),
+	"pause":       parseToolbarIcon(`<rect x="7" y="5" width="3.5" height="14" rx="1" fill="currentColor" stroke="none"/><rect x="13.5" y="5" width="3.5" height="14" rx="1" fill="currentColor" stroke="none"/>`),
+	"next":        parseToolbarIcon(`<path d="m6 5 9 7-9 7V5Z" fill="currentColor" stroke="none"/><path d="M18 5v14"/>`),
+	"previous":    parseToolbarIcon(`<path d="m18 5-9 7 9 7V5Z" fill="currentColor" stroke="none"/><path d="M6 5v14"/>`),
+	"volume":      parseToolbarIcon(`<path d="M4 10h4l5-4v12l-5-4H4v-4Z"/><path d="M16 9a4 4 0 0 1 0 6"/><path d="M18.5 6.5a7.5 7.5 0 0 1 0 11"/>`),
+	"volumeMute":  parseToolbarIcon(`<path d="M4 10h4l5-4v12l-5-4H4v-4Z"/><path d="m16 9 5 6M21 9l-5 6"/>`),
+	"battery":     parseToolbarIcon(`<rect x="3" y="7" width="16" height="10" rx="2.5"/><path d="M21 10v4"/><rect x="5.5" y="9.5" width="8" height="5" rx="1" fill="currentColor" stroke="none"/>`),
+	"plug":        parseToolbarIcon(`<path d="M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0V8ZM12 16v5"/>`),
+	"wifi":        parseToolbarIcon(`<path d="M3 9a13.5 13.5 0 0 1 18 0M6.5 12.5a8.5 8.5 0 0 1 11 0M10 16a3.5 3.5 0 0 1 4 0"/><circle cx="12" cy="19" r="1" fill="currentColor" stroke="none"/>`),
+	"wifiOff":     parseToolbarIcon(`<path d="m3 3 18 18"/><path d="M3 9a13.5 13.5 0 0 1 4-2.6M10.5 6.2A13.5 13.5 0 0 1 21 9M7.5 12.8a8.5 8.5 0 0 1 2.2-1.4M12.8 11.4a8.5 8.5 0 0 1 4.7 1.1M10.2 16.2a3.5 3.5 0 0 1 3.6-.2"/><circle cx="12" cy="19" r="1" fill="currentColor" stroke="none"/>`),
+	"activity":    parseToolbarIcon(`<path d="M3 12h4l2.5-7 5 14L17 12h4"/>`),
+	"check":       parseToolbarIcon(`<path d="m5 12.5 4.5 4.5L19 7.5"/>`),
+	"alert":       parseToolbarIcon(`<path d="M12 4 3.5 19h17L12 4Z"/><path d="M12 9.5v4.5M12 16.8v.2"/>`),
 }
 
 var (

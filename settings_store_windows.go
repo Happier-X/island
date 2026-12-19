@@ -27,6 +27,9 @@ type appSettings struct {
 	DoubleCtrlLauncher bool                  `json:"doubleCtrlLauncher"`
 	AutoUpdate         bool                  `json:"autoUpdate"`
 	AutoHide           bool                  `json:"autoHide"`
+	MediaCapsule       bool                  `json:"mediaCapsule"`
+	SystemNotices      bool                  `json:"systemNotices"`
+	LiveActivities     bool                  `json:"liveActivities"`
 }
 
 var localSettings = defaultSettings()
@@ -39,6 +42,7 @@ func defaultSettings() appSettings {
 	return appSettings{
 		Shortcuts:  [shortcutCount]string{prefix + "I", prefix + "S", prefix + "T", prefix + "H", prefix + "R", prefix + "Space"},
 		WindowSnap: true, Magnifier: true, AutoStitch: true, PinOpacity: 1, SaveFormat: "png", AutoUpdate: true, AutoHide: true,
+		MediaCapsule: true, SystemNotices: true, LiveActivities: true,
 	}
 }
 

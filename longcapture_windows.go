@@ -22,6 +22,8 @@ func (picker *screenshotPicker) openLongCapture(display mygo.Display, snapshot *
 	work := image.Rect(area.X, area.Y, area.X+area.Width, area.Y+area.Height)
 	position, fits := longPanelPosition(work, selected, image.Pt(width, height))
 	ctx, cancel := context.WithCancel(context.Background())
+	finished := false
+	activityRunning("long", "正在长截图", "向下滚动，浮岛会自动拼接", -1)
 	var window *mygo.Window
 	var captureNext func(bool)
 	var finish func()
@@ -60,6 +62,7 @@ func (picker *screenshotPicker) openLongCapture(display mygo.Display, snapshot *
 				switch {
 				case err == nil:
 					status.Set(fmt.Sprintf("已拼接 %d 段，%d × %d 像素", len(stitch.chunks), crop.Dx(), stitch.height))
+					activityRunning("long", "正在长截图", fmt.Sprintf("已拼接 %d 段", len(stitch.chunks)), -1)
 				case errors.Is(err, errSameFrame) && !manual:
 				case errors.Is(err, errLongLimit):
 					automatic.Set(false)
@@ -73,6 +76,8 @@ func (picker *screenshotPicker) openLongCapture(display mygo.Display, snapshot *
 				if automatic.Peek() {
 					captureNext(false)
 				}
+				finished = true
+				activityDone("long", "长截图完成", fmt.Sprintf("共拼接 %d 段", len(stitch.chunks)))
 				window.Close()
 				showScreenshot(stitch.image())
 			}
@@ -114,6 +119,9 @@ func (picker *screenshotPicker) openLongCapture(display mygo.Display, snapshot *
 	window.OnClosed(func() {
 		cancel()
 		picker.finishLong = nil
+		if !finished {
+			activityRemove("long")
+		}
 		if picker.trayStatus != nil {
 			picker.trayStatus(copyCapture)
 		}

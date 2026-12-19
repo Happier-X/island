@@ -27,11 +27,17 @@ func (picker *screenshotPicker) recordGIF(parent *mygo.Window, display mygo.Disp
 	if picker.trayStatus != nil {
 		picker.trayStatus(gifCapture)
 	}
+	started := time.Now()
+	activityRunning("gif", "正在录制 GIF", "00:00 / 00:15", 0)
 	flushDesktop.Call()
 	go func() {
 		defer stop()
 		recording, err := recordFrames(ctx, func() (*image.RGBA, error) {
 			return captureMonitorRegion(uintptr(display.ID), &crop)
+		}, func(elapsed time.Duration) {
+			elapsed = min(elapsed, gifDuration)
+			activityRunning("gif", "正在录制 GIF", formatActivityTime(elapsed)+" / 00:15",
+				float64(elapsed)/float64(gifDuration))
 		})
 		mygo.RunOnMain(func() {
 			picker.stopRecording = nil
@@ -40,19 +46,24 @@ func (picker *screenshotPicker) recordGIF(parent *mygo.Window, display mygo.Disp
 			}
 			restore()
 			if err != nil {
+				activityFailed("gif", "GIF 录制失败", err.Error())
 				_, _ = mygo.Dialog.Message(mygo.MessageOptions{Parent: parent, Title: "浮岛 GIF", Message: err.Error()})
 				return
 			}
+			activityDone("gif", "GIF 录制完成",
+				formatActivityTime(min(time.Since(started), gifDuration))+" · 可选择保存位置")
 			saveGIF(parent, recording)
 		})
 	}()
 }
 
-func recordFrames(ctx context.Context, capture func() (*image.RGBA, error)) (*gif.GIF, error) {
+func recordFrames(ctx context.Context, capture func() (*image.RGBA, error), progress func(time.Duration)) (*gif.GIF, error) {
 	recording := &gifRecording{}
 	ticker := time.NewTicker(gifInterval)
 	defer ticker.Stop()
 	var last time.Time
+	started := time.Now()
+	nextProgress := time.Second
 	for ctx.Err() == nil {
 		now := time.Now()
 		frame, err := capture()
@@ -61,6 +72,10 @@ func recordFrames(ctx context.Context, capture func() (*image.RGBA, error)) (*gi
 		}
 		recording.addFrame(gifFrame(frame), now.Sub(last))
 		last = now
+		if elapsed := now.Sub(started); progress != nil && elapsed >= nextProgress {
+			progress(elapsed)
+			nextProgress = elapsed + time.Second
+		}
 		select {
 		case <-ctx.Done():
 		case <-ticker.C:

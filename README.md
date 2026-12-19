@@ -4,6 +4,7 @@
 
 - 默认显示在主屏幕工作区顶部中央，空闲 5 秒后自动收起隐藏；把鼠标移到顶部中央可再次呼出悬浮条，也可用托盘菜单或「显示浮岛」快捷键。可在设置中关闭自动收起。
 - 点击悬浮条可展开，选择 5、15 或 25 分钟专注计时。专注进行中或暂停时保持显示倒计时，完成后会显示「专注完成」一段时间再自动收起。
+- 播放媒体时，收起状态的悬浮条会显示歌曲名和歌手，展开面板可控制上一首、播放或暂停、下一首；音量、静音、电源和网络变化会以约 2.5 秒的短提示显示。GIF、MP4、长截图和更新下载等任务会以实时活动展示进度，脚本也可通过本地接口推送自定义活动。以上功能可在「设置 → 灵动岛」分别关闭。
 - 支持暂停、继续和重置。鼠标移出展开面板半秒后自动收成悬浮条，切换窗口或按 Esc 也会收起。右键托盘图标可显示、隐藏或退出，按 Ctrl+Alt+I 可重新显示浮岛。
 
 ## 截图与贴图
@@ -44,9 +45,63 @@
 
 也可在「设置 → 全局快捷键」打开「双击 Ctrl 打开应用启动器」。保存后快速按下并松开 Ctrl 两次即可呼出，原应用启动器组合键可继续使用。
 
+## 灵动岛状态与实时活动
+
+- 媒体胶囊：音乐或视频播放时，收起状态显示曲目信息，展开面板提供上一首、播放或暂停、下一首按钮。播放期间不会自动收起，暂停后恢复空闲自动收起。
+- 系统状态提示：音量、静音、电源接入或断开、网络连接或切换时会弹出提示，连续变化会排队逐条显示。关闭「显示音量、电源和网络状态提示」后不再弹出。
+- 实时活动：内置的 GIF、MP4、长截图和更新下载任务会显示标题、详情与进度。运行中的实时活动会阻止自动收起，并在自动隐藏后重新唤出悬浮条；完成后短暂停留再消失。
+- 上述三项默认开启，可在「设置 → 灵动岛」分别开关。
+
+### 实时活动接口
+
+浮岛启动后会在本机回环地址 `127.0.0.1` 监听一个随机端口，并把发现文件写入配置目录：
+
+- 正式版：`%APPDATA%\Island\activity.json`
+- 开发版：`%APPDATA%\Island-dev\activity.json`
+
+发现文件包含 `port`、`token`、`url` 和 `pid`。请求需携带令牌，支持 `X-Island-Token: <token>`、`Authorization: Bearer <token>` 或查询参数 `?token=<token>`。
+
+| 方法与路径 | 作用 |
+| --- | --- |
+| `GET /activity` | 列出当前实时活动 |
+| `POST /activity`、`PUT /activity` | 新建活动，或按 `id` 更新已有活动 |
+| `DELETE /activity` | 清空全部活动；带 `?id=<id>` 时只删除指定活动 |
+| `POST /activity/clear`、`DELETE /activity/clear` | 清空全部活动 |
+| `GET /activity/{id}` | 获取指定活动 |
+| `DELETE /activity/{id}` | 删除指定活动 |
+
+请求体字段：
+
+- `id`：活动标识，省略时自动生成；更新时沿用。
+- `title`：标题，新建时必填。
+- `detail`：可选详情文本。
+- `progress`：进度，`-1` 表示不确定，`0` 到 `1` 表示百分比，超出范围会被截断。
+- `state`：`running`、`done` 或 `error`，默认 `running`；`done`、`error` 结束后默认 5 秒自动消失。
+- `ttl`：可选停留秒数，`0` 表示不自动过期；省略时运行中的活动持续显示，结束状态 5 秒后过期。
+
+PowerShell 示例：
+
+```powershell
+$info = Get-Content "$env:APPDATA\Island-dev\activity.json" -Raw | ConvertFrom-Json
+$headers = @{ 'X-Island-Token' = $info.token }
+Invoke-RestMethod -Method Post -Uri "$($info.url)/activity" -Headers $headers -ContentType 'application/json' -Body (@{
+  id = 'build'
+  title = '构建项目'
+  detail = '正在编译'
+  progress = 0.6
+} | ConvertTo-Json)
+
+Invoke-RestMethod -Method Post -Uri "$($info.url)/activity" -Headers $headers -ContentType 'application/json' -Body (@{
+  id = 'build'
+  title = '构建项目'
+  detail = '已完成'
+  state = 'done'
+} | ConvertTo-Json)
+```
+
 ## 正式安装和本地开发
 
-从展开面板或托盘打开「设置」。可以修改或清除全局快捷键、设置窗口预选与放大镜、切换长截图的默认采集方式、调整新贴图透明度和管理本机历史记录开关。点「保存设置」应用，开发版与正式版分别保存。
+从展开面板或托盘打开「设置」。可以修改或清除全局快捷键、设置窗口预选与放大镜、切换长截图的默认采集方式、调整新贴图透明度、管理本机历史记录开关，以及控制自动收起、媒体胶囊、系统状态提示和实时活动。点「保存设置」应用，开发版与正式版分别保存。
 
 在设置的「截图保存」中选择目录和 PNG 或 JPEG。截图选区按 Ctrl+Shift+S 或点「快存」可直接写入文件。打开自动保存后，截图复制或贴图时也会写一份副本；手动「保存」仍可选择位置并保存为 PNG。默认目录为用户图片文件夹下的 Island（开发版为 Island-dev）。
 

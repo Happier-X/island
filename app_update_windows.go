@@ -200,8 +200,12 @@ func (u *appUpdater) download(manual bool) {
 	state.phase, state.message = updateDownloading, ""
 	state.progress = update.Progress{Total: state.release.Size}
 	u.state.Set(state)
+	activityRunning("update", "正在下载更新", "正在准备下载…", 0)
 	go func() {
 		path, err := u.service.Download(ctx, state.release, u.cache, func(progress update.Progress) {
+			fraction := max(0, min(1, float64(progress.Downloaded)/float64(max(1, progress.Total))))
+			activityRunning("update", "正在下载更新",
+				fmt.Sprintf("%.0f%% · %.1f / %.1f MiB", 100*fraction, mib(progress.Downloaded), mib(progress.Total)), fraction)
 			mygo.RunOnMain(func() {
 				if ctx.Err() == nil {
 					next := u.state.Peek()
@@ -214,19 +218,23 @@ func (u *appUpdater) download(manual bool) {
 			defer cancel()
 			u.cancelFetch = nil
 			if u.ctx.Err() != nil {
+				activityRemove("update")
 				return
 			}
 			next := u.state.Peek()
 			switch {
 			case ctx.Err() != nil:
+				activityRemove("update")
 				next.phase = updateAvailable
 				u.lastAttempt = time.Time{}
 			case err != nil:
 				u.logger.Printf("下载浮岛更新失败：%v", err)
 				next.phase, next.message = updateFailed, "下载失败，可重试。"
+				activityFailed("update", "更新下载失败", "可在更新页重试")
 			default:
 				next.phase = updateReady
 				u.readyPath = path
+				activityDone("update", "更新已就绪", "版本 "+next.release.Version+" · 可安装")
 			}
 			if next.phase == updateFailed && !manual {
 				next.phase = updateAvailable
@@ -255,6 +263,7 @@ func (u *appUpdater) install(quit, notify bool) {
 		return
 	}
 	u.installing = true
+	activityRemove("update")
 	if quit {
 		mygo.App.Quit()
 	}

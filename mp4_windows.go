@@ -63,22 +63,29 @@ func (picker *screenshotPicker) recordMP4(parent *mygo.Window, display mygo.Disp
 		picker.trayStatus(mp4Capture)
 	}
 	flushDesktop.Call()
+	started := time.Now()
+	activityRunning("mp4", "正在录制 MP4", "00:00 / 05:00", 0)
 	workerDone := make(chan struct{})
 	quitting := false
 	offQuit := mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
 		quitting = true
 		stop()
 		<-workerDone
+		activityRemove("mp4")
 		_ = os.Remove(temporary)
 	})
 	go func() {
-		err := runMP4Encoder(ctx, exe, mp4CaptureArgs(crop, temporary))
+		err := runMP4Encoder(ctx, exe, mp4CaptureArgs(crop, temporary), func(elapsed time.Duration) {
+			activityRunning("mp4", "正在录制 MP4", formatActivityTime(elapsed)+" / 05:00",
+				float64(elapsed)/float64(time.Duration(mp4MaxSeconds)*time.Second))
+		})
 		close(workerDone)
 		mygo.RunOnMain(func() {
 			offQuit()
 			stop()
 			picker.stopRecording = nil
 			if quitting {
+				activityRemove("mp4")
 				return
 			}
 			if picker.trayStatus != nil {
@@ -95,9 +102,12 @@ func (picker *screenshotPicker) recordMP4(parent *mygo.Window, display mygo.Disp
 			}
 			if err != nil {
 				_ = os.Remove(temporary)
+				activityFailed("mp4", "MP4 录制失败", err.Error())
 				report(err)
 				return
 			}
+			activityDone("mp4", "MP4 录制完成",
+				formatActivityTime(min(time.Since(started), time.Duration(mp4MaxSeconds)*time.Second))+" · 可选择保存位置")
 			saveMP4(parent, temporary, report)
 		})
 	}()
@@ -123,7 +133,7 @@ func mp4OutputArgs(path string) []string {
 	}
 }
 
-func runMP4Encoder(ctx context.Context, exe string, args []string) error {
+func runMP4Encoder(ctx context.Context, exe string, args []string, progress ...func(time.Duration)) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -143,12 +153,29 @@ func runMP4Encoder(ctx context.Context, exe string, args []string) error {
 	go func() { done <- cmd.Wait() }()
 	maxTime := time.NewTimer((mp4MaxSeconds + 15) * time.Second)
 	defer maxTime.Stop()
-	select {
-	case err = <-done:
-	case <-ctx.Done():
-		err = stopMP4Encoder(cmd, input, done)
-	case <-maxTime.C:
-		err = stopMP4Encoder(cmd, input, done)
+	started := time.Now()
+	var progressTicker *time.Ticker
+	var progressTick <-chan time.Time
+	if len(progress) > 0 && progress[0] != nil {
+		progressTicker = time.NewTicker(time.Second)
+		defer progressTicker.Stop()
+		progressTick = progressTicker.C
+	}
+	finished := false
+	for !finished {
+		select {
+		case err = <-done:
+			finished = true
+		case <-ctx.Done():
+			err = stopMP4Encoder(cmd, input, done)
+			finished = true
+		case <-maxTime.C:
+			err = stopMP4Encoder(cmd, input, done)
+			finished = true
+		case <-progressTick:
+			elapsed := min(time.Since(started), time.Duration(mp4MaxSeconds)*time.Second)
+			progress[0](elapsed)
+		}
 	}
 	if err != nil {
 		return fmt.Errorf("MP4 编码失败：%w %s", err, strings.TrimSpace(stderr.String()))

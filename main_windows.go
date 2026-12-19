@@ -17,9 +17,9 @@ import (
 var buildMode = "release"
 
 func islandBounds(expanded bool) mygo.Rectangle {
-	width, height := 224, 38
+	width, height := 320, 38
 	if expanded {
-		width, height = 374, 328
+		width, height = 400, 440
 	}
 	area := mygo.Screen.PrimaryDisplay().WorkArea
 	y := area.Y + 8
@@ -113,6 +113,15 @@ func main() {
 			updater.settingChanged()
 			island.SettingsChanged()
 		})
+		monitor := startSystemMonitor()
+		activityServer, err := startActivityServer(defaultActivities)
+		if err != nil {
+			log.Print(err)
+		}
+		mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
+			monitor.close()
+			activityServer.close()
+		})
 		bounds := islandBounds(false)
 		window = mygo.NewWindow(mygo.WindowOptions{
 			Title: appName, Position: &mygo.Point{X: bounds.X, Y: bounds.Y},
@@ -144,6 +153,9 @@ func main() {
 					canWake: func() bool {
 						return picker.window == nil && picker.finishLong == nil && picker.stopRecording == nil
 					},
+					monitor:    monitor,
+					activities: defaultActivities,
+					runOnMain:  mygo.RunOnMain,
 				})
 			}),
 		})
@@ -153,7 +165,7 @@ func main() {
 		window.OnClosed(func() { mygo.App.Quit() })
 		updater = startAppUpdater(window, func() bool {
 			return expanded || focusTimerRunning || picker.window != nil || picker.finishLong != nil ||
-				picker.stopRecording != nil || len(mygo.Windows()) > 1
+				picker.stopRecording != nil || len(mygo.Windows()) > 1 || defaultActivities.hasRunning()
 		})
 		screenshotItem := &mygo.MenuItem{Label: "截图", Click: func(*mygo.MenuItem, *mygo.Window) { runTool(screenshot) }}
 		tray, err := mygo.NewTray(mygo.TrayOptions{
